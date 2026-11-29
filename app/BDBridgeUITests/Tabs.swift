@@ -28,4 +28,21 @@ extension XCUIApplication {
     func tab(_ tab: AppTab) -> XCUIElement {
         onAnIPad ? buttons.matching(identifier: "tab-" + tab.rawValue).firstMatch : tabBars.buttons[tab.name]
     }
+
+    /// Types into a field and presses a button once the screen is back as it was before the typing. Right after
+    /// `typeText` an iPad's software keyboard can go down to its small bar, as for a hardware keyboard's keys, and come
+    /// back half a second or so later, a form sheet above it dropping to the middle of the screen and rising again with
+    /// it; a press sent before then is lost (seen on an iPadOS 27 simulator with the kana keyboard). After digits
+    /// pressed on the keyboard's own keys, a press at once was taken. Back: the button where it was before the typing,
+    /// and a keyboard that was up with its keys up with them again.
+    func type(_ text: String, into field: XCUIElement, thenPress button: XCUIElement) {
+        let keyboard = keyboards.firstMatch
+        let before = button.frame
+        let keyboardWasUp = keyboard.exists && keyboard.keys.count > 0
+        field.typeText(text)
+        for _ in 0..<40 {
+            if button.frame == before, !keyboardWasUp || keyboard.exists && keyboard.keys.count > 0 { break }
+        }
+        button.tap()
+    }
 }

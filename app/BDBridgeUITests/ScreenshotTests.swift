@@ -249,8 +249,7 @@ final class ScreenshotTests: XCTestCase {
         let number = app.textFields["4 桁の番号"]
         XCTAssertTrue(number.waitForExistence(timeout: 20), "the sheet did not go straight to the number")
         number.tap()
-        number.typeText("1234")
-        app.buttons["登録する"].tap()
+        app.type("1234", into: number, thenPress: app.buttons["登録する"])
         XCTAssertTrue(app.navigationBars["テレビを追加"].waitForNonExistence(timeout: 20), "the sheet did not close")
     }
 
