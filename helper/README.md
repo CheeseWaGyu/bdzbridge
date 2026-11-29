@@ -6,8 +6,6 @@
 
 ## 入れ方
 
-まだ公開していません（準備中です）。公開されたときの入れ方を、以下に書いておきます。
-
 ファイルは [Releases](https://github.com/hiroaki0923/bdzbridge/releases) の `helper-v*` にあります（`recbridge-helper.apk` と `SHA256SUMS`）。最新版はいつも同じアドレスです:
 
 ```
@@ -90,4 +88,4 @@ keyPassword=…
 
 ## 対応
 
-確かめたのは BRAVIA XRJ-65X95K（Android 12）だけです。入れ方 A（Downloader）、画面の「番組表の読み取りを許可する」のダイアログ、左右 2 列の画面は、まだこのテレビで確かめていません（画面はエミュレーターを 1080p のテレビの大きさにして見ただけです）。
+確かめたのは BRAVIA XRJ-65X95K（Android 12）だけです。入れ方は B（ADB）で確かめました。入れ方 A（Downloader）は、まだ確かめていません。
