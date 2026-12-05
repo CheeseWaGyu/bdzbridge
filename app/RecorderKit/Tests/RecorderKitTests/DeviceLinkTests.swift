@@ -20,16 +20,20 @@ final class DeviceLinkTests: XCTestCase {
 
     /// A recorder at one address: it says who it is as the recorder of the vectors does, under the UDN it is
     /// given -- with `givesAGuide` false, as a model that gives no guide says it, `EPG_CAP` 00 -- and refuses the
-    /// rest, which an attach does without. Each ask is put down in the world.
+    /// rest, which an attach does without, but for its network settings when it is given a wireless MAC to report
+    /// in them. Each ask is put down in the world.
     actor Recorder: HTTPTransport {
         private let host: String
         private let description: String
+        private let wireless: String?
         private var silent: Bool
         private var busy = false
         private weak var world: LinkWorld?
 
-        init(at host: String, udn: String, givesAGuide: Bool = true, silent: Bool = false, world: LinkWorld? = nil) {
+        init(at host: String, udn: String, givesAGuide: Bool = true, wireless: String? = nil, silent: Bool = false,
+             world: LinkWorld? = nil) {
             self.host = host
+            self.wireless = wireless
             self.silent = silent
             self.world = world
             let xml = (try? Vectors.load("description.json"))?.string("description_xml") ?? ""
@@ -47,6 +51,14 @@ final class DeviceLinkTests: XCTestCase {
             await world?.put("ask \(asked) at \(host)")
             if silent { throw RecorderError.transport("The request timed out.") }
             if busy { return HTTPResponse(statusCode: 503) }
+            if let wireless, request.headers["SOAPACTION"]?.contains("#X_GetPrivateIp") == true {
+                let settings = "<network><macAddress>f8:4e:17:00:00:01</macAddress>"
+                    + "<wirelessMacAddress>\(wireless)</wirelessMacAddress></network>"
+                let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                    + "<s:Body><u:X_GetPrivateIpResponse xmlns:u=\"\(Upnp.pvrService)\"><Result>\(Soap.escape(settings))"
+                    + "</Result></u:X_GetPrivateIpResponse></s:Body></s:Envelope>"
+                return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+            }
             guard asked == "description.xml" else { return HTTPResponse(statusCode: 500) }
             return HTTPResponse(statusCode: 200, body: Data(description.utf8))
         }
@@ -54,8 +66,8 @@ final class DeviceLinkTests: XCTestCase {
 
     /// A link to the recorder at `Stub.host`, woken by `mac` when there is one, whose waking gives up after a
     /// twentieth of a second rather than half a minute.
-    private func makeLink(mac: String? = nil, _ world: LinkWorld) -> DeviceLink {
-        let link = DeviceLink(host: Stub.host, session: SessionState(mac: mac),
+    private func makeLink(mac: String? = nil, wirelessMac: String? = nil, _ world: LinkWorld) -> DeviceLink {
+        let link = DeviceLink(host: Stub.host, session: SessionState(mac: mac, wirelessMac: wirelessMac),
                               driver: RecorderDriver(holdingTheQueueWith: "held", wakingLimit: 0.05,
                                                      wakingInterval: .milliseconds(10), busyRetryDelay: 0...0),
                               environment: world.environment)
@@ -111,6 +123,36 @@ final class DeviceLinkTests: XCTestCase {
         let madeSure = await link.ensureUp(evenIfRecent: true)
         XCTAssertTrue(madeSure)
         XCTAssertEqual(world.onTheNetwork, packetThenAsk)
+    }
+
+    /// A recorder does not say whether it is on the network by wire or by Wi-Fi, and one on Wi-Fi wakes only to
+    /// its wireless MAC (issue #185): the packet goes to both, the one kept first, before the first ask.
+    func testThePacketGoesToTheWirelessMACAsWell() async {
+        let world = LinkWorld()
+        place(in: world)
+        let wireless = "f8:4e:17:00:00:02"
+        let link = makeLink(mac: Self.mac, wirelessMac: wireless, world)
+
+        await link.connect()
+
+        XCTAssertTrue(link.session.connected)
+        XCTAssertEqual(world.onTheNetwork, ["packet \(Self.mac) for \(Stub.host)", "packet \(wireless) for \(Stub.host)",
+                                            "ask description.xml at \(Stub.host)"])
+    }
+
+    /// An attach hands the host the wireless MAC the recorder reports beside the other, as it came, for the host to
+    /// keep or, when it is none, to take away.
+    func testAnAttachHandsTheHostTheWirelessMACTheRecorderReports() async {
+        for reported in ["f8:4e:17:00:00:02", ""] {
+            let world = LinkWorld()
+            world.devices[Stub.host] = Recorder(at: Stub.host, udn: Self.udn, wireless: reported, world: world)
+            let link = makeLink(world)
+
+            await link.connect()
+
+            XCTAssertTrue(link.session.connected)
+            XCTAssertEqual(world.wirelessMAC, reported)
+        }
     }
 
     /// With no MAC there is nothing to send a packet to.

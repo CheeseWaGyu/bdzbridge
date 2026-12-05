@@ -69,8 +69,13 @@ public final class SessionState {
     /// has just been chosen can tell the answer to that choice from a connection that was already up.
     public private(set) var timesAttached = 0
     /// The MAC a magic packet is sent to. Read from the device itself while it answers, or typed by the
-    /// reader for one that has never been reached (`remember(mac:)`), and kept.
+    /// reader for one that has never been reached (`remember(mac:)`), and kept. A recorder's is its wired MAC,
+    /// which its UDN ends with, and which tells it from any other (`RecorderDescription.hasMAC`).
     public private(set) var mac: String?
+    /// A recorder's wireless MAC, which a packet is sent to as well (`macsToWake`). A recorder says both and not
+    /// which of them it is on the network by, and one on Wi-Fi wakes only to this one (issue #185). Read from the
+    /// recorder alone (`remember(wirelessMac:)`), never typed, and never used to tell one recorder from another.
+    public private(set) var wirelessMac: String?
     /// Where the device was last tried, and whether the phone has been elsewhere since (`LinkState`).
     public private(set) var link = LinkState()
     /// Which device this is all about: the UDN of the last one that described itself. The firmware, the free
@@ -95,14 +100,20 @@ public final class SessionState {
     /// `mac` is what was saved, as it was saved. `device` is which device was saved, for one that has nothing
     /// else to be known by from one launch to the next -- a television, by its MAC; a recorder is known by its
     /// cache's owner -- so that another at its address is another from the first answer.
-    public init(mac: String? = nil, device: String? = nil) {
+    public init(mac: String? = nil, wirelessMac: String? = nil, device: String? = nil) {
         self.mac = mac
+        self.wirelessMac = wirelessMac
         self.device = device
     }
 
     public var connected: Bool { info != nil || named }
     /// True once a MAC is known, which is what a magic packet needs.
-    public var canWake: Bool { mac != nil }
+    public var canWake: Bool { !macsToWake.isEmpty }
+
+    /// Every MAC a magic packet goes to, the one kept first.
+    public var macsToWake: [String] {
+        [mac, wirelessMac].compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
 
     /// Whether the phone, now on `network`, is on a network the last try was not made on, or has been since.
     public func networkChanged(now network: String) -> Bool { link.changed(now: network) }
@@ -304,7 +315,22 @@ public final class SessionState {
         return true
     }
 
-    public func forgetMac() { mac = nil }
+    /// Keeps the wireless MAC a recorder reported, or none when it reported none -- an empty one or none at all,
+    /// as from a recorder with no Wi-Fi, the all-zero or all-ones one, which is nobody's, or anything that is not
+    /// a MAC. Returns whether one is kept. Kept here only: writing it down for the next launch is the caller's.
+    @discardableResult
+    public func remember(wirelessMac text: String) -> Bool {
+        let normalised = WakeOnLan.normalise(text)
+        wirelessMac = ["000000000000", "ffffffffffff"].compactMap(WakeOnLan.normalise).contains(normalised ?? "")
+            ? nil : normalised
+        return wirelessMac != nil
+    }
+
+    /// Forgets the MACs: the wireless one goes with the one it was read beside.
+    public func forgetMac() {
+        mac = nil
+        wirelessMac = nil
+    }
 
     /// Another device is in play, or may be: the reader has pointed the app at another address, or the demo
     /// was entered or left. What the last one said of itself is forgotten -- that it wanted powering on among

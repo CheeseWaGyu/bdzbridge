@@ -135,9 +135,12 @@ public final class RecorderDriver: LinkDriver {
     /// read the ARP table.
     public func canWake(_ link: DeviceLink) -> Bool { link.session.canWake }
 
+    /// To each MAC the recorder may be woken at: its wired one and its wireless one, since it does not say which
+    /// it is on the network by.
     public func sendPacket(_ link: DeviceLink) {
-        guard let mac = link.session.mac else { return }
-        link.environment.sendPacket(mac, link.host)
+        for mac in link.session.macsToWake {
+            link.environment.sendPacket(mac, link.host)
+        }
     }
 
     // MARK: - attaching
@@ -178,9 +181,11 @@ public final class RecorderDriver: LinkDriver {
             recorderHost(owner)?.keepWhetherItGivesAGuide(answered.epgCapable)
             link.session.learned(firmware: try await RecorderError.silenceOnly { try await client.firmwareVersion() }
                 ?? "")
-            // Kept for waking it later, and read every time: on iOS the recorder is the only place it comes from.
+            // Kept for waking it later, and read every time: on iOS the recorder is the only place they come from.
+            // Both, since a recorder does not say whether it is on the network by wire or by Wi-Fi.
             if let settings = try await RecorderError.silenceOnly({ try await client.networkSettings() }) {
                 owner?.keepMAC(settings.mac)
+                recorderHost(owner)?.keepWirelessMAC(settings.wireless)
             }
             let storage = try await Self.storage(of: client)
             link.session.learned(internalSize: storage == nil ? nil : try await Self.internalSize(of: client))

@@ -312,7 +312,8 @@ public final class AppModel {
         let saved = defaults.string(forKey: DefaultsKey.recorderHost) ?? ""
         recorder = DeviceLink(
             host: demo ? DemoRecorder.host : saved,
-            session: SessionState(mac: demo ? DemoRecorder.mac : defaults.string(forKey: DefaultsKey.recorderMac)),
+            session: SessionState(mac: demo ? DemoRecorder.mac : defaults.string(forKey: DefaultsKey.recorderMac),
+                                  wirelessMac: demo ? nil : defaults.string(forKey: DefaultsKey.recorderWirelessMac)),
             driver: RecorderDriver(busyRetryDelay: surroundings.busyRetryDelay),
             environment: Self.nowhere)
         recorderHost = RecorderHost(link: recorder)

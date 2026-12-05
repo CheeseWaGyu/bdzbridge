@@ -241,6 +241,7 @@ final class RecorderHost: RecorderLinkHost {
         guard let defaults = model?.defaults else { return }
         defaults.removeObject(forKey: DefaultsKey.recorderMac)
         defaults.removeObject(forKey: DefaultsKey.recorderMacHost)
+        defaults.removeObject(forKey: DefaultsKey.recorderWirelessMac)
     }
 
     /// The recordings and the keyword conditions, read from a recorder that has taken the place of another
@@ -307,6 +308,18 @@ final class RecorderHost: RecorderLinkHost {
     func keepMAC(_ text: String) {
         guard let defaults = model?.defaults else { return }
         if remember(mac: text), !demo { defaults.set(host, forKey: DefaultsKey.recorderMacHost) }
+    }
+
+    /// The wireless MAC, kept or, when the recorder reported none, taken away, for the next launch and the runs
+    /// with no screen as well. Not the demo's: the invented recorder has none, and what is kept of the real one
+    /// stays through the demo, as its other MAC is put back as it ends.
+    func keepWirelessMAC(_ text: String) {
+        guard !demo, let defaults = model?.defaults else { return }
+        if session.remember(wirelessMac: text), let mac = session.wirelessMac {
+            defaults.set(mac, forKey: DefaultsKey.recorderWirelessMac)
+        } else {
+            defaults.removeObject(forKey: DefaultsKey.recorderWirelessMac)
+        }
     }
 
     /// Written down either way, for the overnight run and the next launch to read, and told to the model, for

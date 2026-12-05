@@ -491,6 +491,33 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(SessionState(mac: "F8-4E-17-00-00-00").mac, "F8-4E-17-00-00-00", "kept as it was saved")
     }
 
+    /// A recorder's wireless MAC is kept beside the other, and none for an empty one, the all-zero one or anything
+    /// that is not a MAC, which also takes one kept away. The packet goes to both, the other first and the same one
+    /// once; either is enough to wake by, and forgetting the MAC forgets both.
+    func testTheWirelessMACIsKeptBesideTheOther() {
+        let session = SessionState(mac: "f8:4e:17:00:00:01")
+        for none in ["", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "not a mac"] {
+            XCTAssertFalse(session.remember(wirelessMac: none), none)
+            XCTAssertNil(session.wirelessMac, none)
+        }
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01"])
+
+        XCTAssertTrue(session.remember(wirelessMac: "F8-4E-17-00-00-02"))
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01", "f8:4e:17:00:00:02"])
+        XCTAssertFalse(session.remember(wirelessMac: ""), "a recorder that now reports none")
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01"], "a wireless MAC no longer reported was kept")
+
+        XCTAssertTrue(session.remember(wirelessMac: "f8:4e:17:00:00:02"))
+        session.forgetMac()
+        XCTAssertNil(session.mac)
+        XCTAssertNil(session.wirelessMac)
+        XCTAssertFalse(session.canWake)
+
+        let same = SessionState(mac: "f8:4e:17:00:00:01", wirelessMac: "f8:4e:17:00:00:01")
+        XCTAssertEqual(same.macsToWake, ["f8:4e:17:00:00:01"])
+        XCTAssertTrue(SessionState(wirelessMac: "f8:4e:17:00:00:02").canWake)
+    }
+
     /// A waking that is over, and a wish for power that has been met, are shown no more. Nothing else reads these
     /// two going down; the flags going up, and the connect's either way, are read where they are used.
     func testTheFlagsSayWhatIsUnderWay() {
