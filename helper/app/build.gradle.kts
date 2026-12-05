@@ -7,7 +7,10 @@ plugins {
 
 android {
     namespace = "jp.hiroaki.bdbridge.helper"
-    compileSdk = 34
+    // Built against the same API and build-tools as the Android app. It still targets 33: what it asks of the
+    // television, a foreground service started at boot among it, behaves as it was measured to.
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "jp.hiroaki.bdbridge.helper"
@@ -62,10 +65,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 // No dependencies on purpose: the platform's own HTTP, JSON and content APIs are enough, and a helper

@@ -179,7 +179,7 @@ private fun ConditionFormPage(page: RecBridge.ConditionsHandle, close: () -> Uni
             StripBar(inSheet = true)
         }
     }) { padding ->
-        if (form == null || handle == null) {
+        if (form == null) {
             return@Scaffold Box(Modifier.padding(padding).fillMaxSize()) { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
         }
         Column(Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState())

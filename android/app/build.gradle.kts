@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,7 +8,8 @@ plugins {
 
 android {
     namespace = "jp.hiroaki.bdbridge"
-    compileSdk = 34
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
     // Named so that a release build strips the Swift libraries' symbols: about half of what they weigh.
     ndkVersion = "30.0.16248370"
 
@@ -14,9 +17,10 @@ android {
         applicationId = "jp.hiroaki.bdbridge"
         // The Swift SDK for Android's floor.
         minSdk = 28
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        // The iOS app's version, which the same model goes out in on both. Raised by 1 for every upload to Play.
+        versionName = "0.5.1"
         // The Swift side is built for arm64 alone for now (core/build.gradle).
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -24,13 +28,33 @@ android {
 
     buildFeatures { compose = true }
 
+    // The upload key lives outside the repository, as the helper's does: a properties file named by
+    // RECBRIDGE_ANDROID_KEYS, or ~/.config/recbridge-android/key.properties, with storeFile, storePassword, keyAlias
+    // and keyPassword. Google Play signs what it hands out with a key of its own (Play App Signing); this one only
+    // tells Play that the upload is the developer's. Without one a release build comes out unsigned.
+    val keys = (System.getenv("RECBRIDGE_ANDROID_KEYS")
+        ?: "${System.getProperty("user.home")}/.config/recbridge-android/key.properties").let { file(it) }
+    if (keys.isFile) {
+        val properties = Properties().also { loaded -> keys.inputStream().use(loaded::load) }
+        signingConfigs {
+            create("release") {
+                storeFile = keys.parentFile.resolve(properties.getProperty("storeFile"))
+                storePassword = properties.getProperty("storePassword")
+                keyAlias = properties.getProperty("keyAlias")
+                keyPassword = properties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // No release key yet: `-PsignWithDebugKey` signs a release build with the debug key to try it on a device.
-            if (project.hasProperty("signWithDebugKey")) signingConfig = signingConfigs.getByName("debug")
+            // `-PsignWithDebugKey` signs a release build with the debug key, to try one on a device without the
+            // upload key.
+            signingConfig = if (project.hasProperty("signWithDebugKey")) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("release")
         }
     }
 
@@ -38,7 +62,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {

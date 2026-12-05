@@ -5,9 +5,10 @@ and is built for Android with the Swift SDK for Android, and the screens call it
 [swift-java](https://github.com/swiftlang/swift-java)'s JNI mode. Why this way, and what was measured on the way, is
 in `docs/android-port-study.md`.
 
-The app is under development and is not distributed: `versionName` is 0.1, there is no release key yet
-(`-PsignWithDebugKey` signs a release build with the debug key to try it on a device), and the notifications of the
-overnight work do nothing, since the app posts none yet.
+The app is not distributed yet; it is to go out on Google Play. Its `versionName` is the iOS app's, since the same
+model goes out in both (0.5.1), and it targets API 36, as Play asks of a new app. A release build is signed with an
+upload key kept outside the repository (below), and the notifications of the overnight work do nothing, since the app
+posts none yet.
 
 It is the iOS app's model with Android's screens over it: the same `AppModel` (`app/RecBridgeModel/Sources/
 RecBridgeModel`), one for the process as the iOS app has one, with a window in front of it for each screen. So far it
@@ -157,7 +158,8 @@ this app.
 
 - swiftly with Swift 6.4.2, and the Swift SDK for Android 6.4.2 set up against NDK r30 (`docs/android-port-study.md`,
   「Android 向けのビルドとテストのやり方」).
-- The Android SDK with platform 34 and NDK 30.0.16248370, named by `ANDROID_HOME`.
+- The Android SDK with platform 36, build-tools 36.0.0 and NDK 30.0.16248370, named by `ANDROID_HOME`. The build uses
+  the Android Gradle plugin 8.13.0, Kotlin 2.3.0 and Gradle 8.14.3 (the wrapper), the helper's the same three.
 - JDK 17 or later as `JAVA_HOME`. With Homebrew's, name the JDK's own home
   (`/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`), not the `opt` folder: swift-java reads the
   version from the `release` file there.
@@ -197,11 +199,11 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 
 The tests of the pane beside a list run only on a window 840 dp wide or more and skip themselves on a narrower one. An
 emulator is made that wide with `adb shell wm size 1280x800` and `adb shell wm density 160`, and put back with
-`adb shell wm size reset` and `adb shell wm density reset`. The tests that turn the device turn it the other way from
-how it is and put it back as it was. At either size the emulator's display does not rotate, and the upright window is
-letterboxed: at 1280x800 to about 580 dp wide, so the turn crosses both 600 dp and 840 dp; at
-`adb shell wm size 1760x1100`, with the same density, to about 800 dp, so it crosses 840 dp alone, as a tablet does
-going from its side to upright.
+`adb shell wm size reset` and `adb shell wm density reset`. The tests that turn the device turn the display itself a
+quarter (`UiAutomation.setRotation`), the other way from how it is, and put it back as it was: at 1280x800 the window
+goes to 800 dp wide, so the turn crosses 840 dp, as a tablet does going from its side to upright. They do not ask the
+activity for an orientation: an app that targets API 36 is not let have one on a display 600 dp wide or more (Android
+16's behaviour changes), and the app asks for none.
 
 A file added to `app/RecorderKit` is sometimes not seen by the Android build, which goes on with the build
 description SwiftPM wrote before ("cannot find type" for something the Mac's build finds): deleting
@@ -211,8 +213,18 @@ The first build compiles RecorderKit for Android, which takes a minute or two. A
 160 MB: the Swift runtime and Foundation are in it, with their symbols, and nothing is shrunk.
 
 A release build shrinks the Java side with R8 (`core/consumer-rules.pro` keeps what the Swift side reaches by name),
-builds the Swift side optimised and strips the libraries' symbols. There is no release key yet, so to try one on a
-device it is signed with the debug key:
+builds the Swift side optimised and strips the libraries' symbols. What goes to Google Play is a bundle, signed with
+the upload key: a properties file named by `RECBRIDGE_ANDROID_KEYS`, or `~/.config/recbridge-android/key.properties`,
+with `storeFile` (beside the file, or a path), `storePassword`, `keyAlias` and `keyPassword`. Play signs what it hands
+out with a key of its own (Play App Signing). The key never goes in the repository; without the file the bundle comes
+out unsigned:
+
+```
+./gradlew :app:bundleRelease -PswiftConfiguration=release
+```
+
+It is written to `app/build/outputs/bundle/release/app-release.aab`. To try a release build on a device without the
+upload key, sign it with the debug key:
 
 ```
 ./gradlew :app:assembleRelease -PswiftConfiguration=release -PsignWithDebugKey

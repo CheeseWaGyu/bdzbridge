@@ -1,9 +1,11 @@
 package jp.hiroaki.bdbridge
 
+import android.app.UiAutomation
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Looper
+import android.view.Display
 import android.view.KeyEvent
 import android.view.ViewGroup
 import androidx.compose.runtime.LaunchedEffect
@@ -574,26 +576,31 @@ class DemoTests {
      * Turns the device the other way from how it is -- upright onto its side, or from its side, as a run with two panes
      * starts, upright -- does `check`, and puts the device back as it was: asked for however `check` ends, and waited
      * for once it has passed, so that what fails in `check` is what is reported.
+     *
+     * The display itself is turned a quarter, as a hand turning a tablet turns it. Not by asking the activity for an
+     * orientation: an app that targets API 36 is not let have one on a display 600 dp wide or more (Android 16's
+     * behaviour changes, "Ignore orientation, resizability, and aspect ratio restrictions"), which is where the panes
+     * are tried.
      */
     private fun turned(check: () -> Unit) {
         val start = orientation()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val rotation = displayRotation()
         try {
-            if (start == Configuration.ORIENTATION_LANDSCAPE) {
-                turnTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-            } else {
-                turnTo(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-            }
+            automation.setRotation((rotation + 1) % 4)
+            compose.waitUntil(10_000) { orientation() != start }
             check()
         } finally {
-            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+            automation.setRotation(rotation)
+            automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
         }
         compose.waitUntil(10_000) { orientation() == start }
     }
 
-    /** Asks the activity for an orientation and waits until the configuration it is shown with has it. */
-    private fun turnTo(request: Int, shown: Int) {
-        scenario.onActivity { it.requestedOrientation = request }
-        compose.waitUntil(10_000) { orientation() == shown }
+    /** How the display is turned now, one of `Surface.ROTATION_0` to `ROTATION_270`, which `UiAutomation.setRotation` takes. */
+    private fun displayRotation(): Int {
+        val displays = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(DisplayManager::class.java)
+        return displays.getDisplay(Display.DEFAULT_DISPLAY).rotation
     }
 
     /** The orientation of the configuration the activity is shown with. */

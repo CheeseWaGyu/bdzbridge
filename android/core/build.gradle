@@ -7,7 +7,8 @@ plugins {
 
 android {
     namespace "jp.hiroaki.bdbridge.core"
-    compileSdk 34
+    compileSdk 36
+    buildToolsVersion "36.0.0"
     ndkVersion "30.0.16248370"
     defaultConfig { minSdk 28 }
     compileOptions {
