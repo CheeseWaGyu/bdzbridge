@@ -372,7 +372,7 @@ LAN から作った条件は、本体の画面でもそのまま条件として�
 | `X_GetLiveChList(BroadcastType, SkipChannel)` | チャンネル（service_id）の `_` 区切り一覧。BroadcastType は 2/3/4 |
 | `X_InputRemoteKey(RemoteKey)` | リモコンキー送信。確認済みのキー名: `BACK`, `CH_UP`, `PROGRAM_LIST`, `TITLE_INFO` |
 | `X_GetTitleDetail(Id)` / `X_GetTitleInfo(TitleID)` | 録画済みタイトルの番組内容 / チャプター情報 |
-| `X_GetMediaInfo(recordDestinationID)` | 録画先 1 つの様子（下記）。本体の HDD のバイト単位の残容量は ContentDirectory の `X_HDLnkGetRecordDestinationInfo(RecordDestinationID)` が `totalCapacity` / `availableCapacity` で返す（何を渡しても本体の HDD の値） |
+| `X_GetMediaInfo(recordDestinationID)` | 録画先 1 つの様子（下記）。本体の HDD のバイト単位の残容量は ContentDirectory の `X_HDLnkGetRecordDestinationInfo(RecordDestinationID)` が `availableCapacity` で返す（何を渡しても本体の HDD の値）。そこの `totalCapacity` は 4 TB の機種で 4000 × 1024³ バイトと返り、使用中が全容量を超えるので、全容量は `X_GetMediaInfo(HDD)` の `total` を使う（測） |
 | `X_PlayControlTitle(TitleID, Operation, Position)` | レコーダーに接続したテレビで再生。Operation は小文字の `play` / `pause` / `stop`（`pause` は再送で再生に戻るトグル。`resume` は 803）。`play` に Position を付けても先頭から始まる。ネットワークスタンバイ中は 880 |
 
 エラーコード: 401 Invalid Action、402 Invalid Args（形式不正）、501/701 該当なし、803/820 アクション失敗。
@@ -391,7 +391,7 @@ USB HDD がつながっているかとその残容量を 3 つの経路で確か
 |---|---|
 | `name` | レコーダーがディスクに付けた名前。レコーダーの画面で変えられる。本体の HDD は空 |
 | `mount` | `1` でつながっている |
-| `remain` / `total` | 空きと全体（MB）。1 MB = 10^6 バイトと推定（USB HDD の全体と、本体の HDD の空きがこの値で合う）。未加工のバイト数と並べた確認はまだ |
+| `remain` / `total` | 空きと全体（MB）。1 MB = 10^6 バイト。本体の HDD は、空きのバイト数（上の `availableCapacity`）と MB が 10^6 バイト単位で合い、4 TB の機種の `total` は 4,000,000（測）。USB HDD の全体もこの値で合う |
 | `registeredTime` | USB HDD を登録した時刻（`2026-01-02T03:04:05+0900` の形）。ディスクを見分ける手がかりになる。本体の HDD では空の要素 |
 | `recordableRemain` | 意味は未確定。USB HDD では `remain` と同じ値、本体の HDD では `remain` より大きい |
 

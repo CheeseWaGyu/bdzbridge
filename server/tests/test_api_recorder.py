@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from bdzbridge.api.app import create_app
 from bdzbridge.config import PLACEHOLDER_TOKEN, Settings
 from bdzbridge.recorder import discovery, wol
-from bdzbridge.recorder.xsrs import XsrsError
+from bdzbridge.recorder.xsrs import Disk, XsrsError
 from bdzbridge.services import session, usb
 from bdzbridge.state import Bridge
 from bdzbridge.store import Store
@@ -96,7 +96,11 @@ def test_the_internal_disks_size_is_read_once_and_the_dlna_size_stands_in_withou
     xs.internal = RuntimeError("busy")  # a failed read: the DLNA size this time, and asked again next time
     assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_294_967_296_000
     assert client.bridge.recorder.internal_total_bytes is None
-    xs.internal = None  # a model that gives none keeps the DLNA size
+    for none in (None, Disk("HDD", "", True, 0, 0, "")):  # no size, or zero, as just after a waking: asked again
+        xs.internal = none
+        assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_294_967_296_000
+        assert client.bridge.recorder.internal_total_bytes is None
+    xs.internal = XsrsError("X_GetMediaInfo", 500, "401")  # a model that does not answer it: not asked again
     assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_294_967_296_000
     assert client.bridge.recorder.internal_total_bytes == 0
 
@@ -196,6 +200,12 @@ def test_recorder_wake(client, monkeypatch):
     assert st["reachable"] is False and st["mac"] == "f8:4e:17:00:00:00" and st["configured"] is True
     r = client.post("/api/v1/recorder/wake", headers=H).json()
     assert r == {"awake": True, "mac": "f8:4e:17:00:00:00"} and calls == [["f8:4e:17:00:00:00"]]
+    client.bridge.store.set_meta("recorder_wireless_mac", "f8:4e:17:00:00:01")  # both kept: both woken
+    client.post("/api/v1/recorder/wake", headers=H)
+    assert calls[-1] == ["f8:4e:17:00:00:00", "f8:4e:17:00:00:01"]
+    client.bridge.settings.recorder_mac = "F8:4E:17:0:0:2"  # the override alone, as a MAC is written anywhere
+    client.post("/api/v1/recorder/wake", headers=H)
+    assert calls[-1] == ["f8:4e:17:00:00:02"]
 
 async def _false():
     return False

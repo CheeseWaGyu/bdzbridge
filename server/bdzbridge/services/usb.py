@@ -30,17 +30,22 @@ async def internal_storage(rec) -> dict[str, int]:
     The free space is the DLNA answer's bytes. The size is X_GetMediaInfo's: the DLNA answer gives a 4 TB recorder's
     size as 4000 times 1024³ bytes, which makes more used than the disk holds, where X_GetMediaInfo's 4,000,000 MB
     agree with the free space (measured; the app reads it the same way). A disk's size does not change, so it is
-    read once for each recorder client; a model that gives none keeps the DLNA size, and a failed read is tried again
-    the next time."""
+    kept for each recorder client once read. A model that refuses the question keeps the DLNA size, and is not asked
+    again; an answer that gives no size, or zero -- as the slot's answer can just after a waking -- and a read that
+    fails are tried again the next time."""
     info = await rec.xsrs.record_destination_info()
     total = getattr(rec, "internal_total_bytes", None)
     if total is None:
         try:
             disk = await rec.xsrs.internal_disk()
+        except XsrsError as e:  # the model does not answer it
+            log.debug("the internal disk's size is not given: %s", e)
+            total = rec.internal_total_bytes = 0
         except Exception as e:  # tried again with the next status
             log.debug("the internal disk's size was not read: %s", e)
         else:
-            total = rec.internal_total_bytes = (disk.total_bytes if disk else None) or 0
+            if disk and disk.total_bytes:
+                total = rec.internal_total_bytes = disk.total_bytes
     if total:
         info["total_bytes"] = total
     return info

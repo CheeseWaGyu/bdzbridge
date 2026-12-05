@@ -71,9 +71,11 @@ async def _discover_macs(client, host: str) -> list[str]:
 
 
 def macs(bridge: Bridge) -> list[str]:
-    """Every address to wake the recorder at: the override alone when it is set, else what was saved."""
+    """Every address to wake the recorder at: the override alone when it is set, in any shape a MAC is written in
+    (macOS's `arp` drops leading zeros), else what was saved."""
     if bridge.settings.recorder_mac:
-        return [bridge.settings.recorder_mac]
+        override = wol.normalize_mac(bridge.settings.recorder_mac)
+        return [override] if override else []
     saved = (bridge.store.get_meta("recorder_mac"), bridge.store.get_meta("recorder_wireless_mac"))
     return [m for m in saved if m]
 
