@@ -274,7 +274,8 @@ private fun Offer(sheet: ProgrammeSheetScreen, free: Boolean,
     val words = RecBridge.sheetWords
     SectionHeading(sheet.reserveHeading)
     if (sheet.destinations.isNotEmpty()) {
-        ListItem(headlineContent = { Text(sheet.destinationLabel) }, colors = clear(), trailingContent = {
+        ListItem(headlineContent = { Text(sheet.destinationLabel) }, colors = clear(),
+                 modifier = Modifier.padding(horizontal = 8.dp), trailingContent = {
             SingleChoiceSegmentedButtonRow {
                 sheet.destinations.forEachIndexed { index, choice ->
                     SegmentedButton(selected = sheet.device == choice.code, enabled = free,
