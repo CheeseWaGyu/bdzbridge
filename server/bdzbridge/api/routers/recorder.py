@@ -59,7 +59,7 @@ async def recorder_status(request: Request):
             st = await b.recorder.xsrs.play_status()
             fw = await b.recorder.xsrs.firmware_version()
             try:
-                storage = S.Storage(**await b.recorder.xsrs.record_destination_info())
+                storage = S.Storage(**await usb.internal_storage(b.recorder))
             except Exception as e:  # not every model has the DLNA record-destination extension
                 log.debug("no capacity info: %s", e)
         power, play = st.get("powerstatus"), st.get("playstatus")

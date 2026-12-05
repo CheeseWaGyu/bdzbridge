@@ -1,4 +1,5 @@
-"""The disk in the recorder's USB slot: what the recorder says of it now, and the disk kept between readings."""
+"""The recorder's disks: the internal disk's free space and size, and the disk in the USB slot -- what the recorder
+says of it now, and the disk kept between readings."""
 from __future__ import annotations
 
 import asyncio
@@ -21,6 +22,28 @@ SETTLE_SECONDS = 30
 # Before anything that needs the disk now: twice the five seconds measured, read every two.
 WAIT_READS = 5
 WAIT_SECONDS = 2
+
+
+async def internal_storage(rec) -> dict[str, int]:
+    """The internal disk's free space and size in bytes, for the status. Called with the recorder's lock held.
+
+    The free space is the DLNA answer's bytes. The size is X_GetMediaInfo's: the DLNA answer gives a 4 TB recorder's
+    size as 4000 times 1024³ bytes, which makes more used than the disk holds, where X_GetMediaInfo's 4,000,000 MB
+    agree with the free space (measured; the app reads it the same way). A disk's size does not change, so it is
+    read once for each recorder client; a model that gives none keeps the DLNA size, and a failed read is tried again
+    the next time."""
+    info = await rec.xsrs.record_destination_info()
+    total = getattr(rec, "internal_total_bytes", None)
+    if total is None:
+        try:
+            disk = await rec.xsrs.internal_disk()
+        except Exception as e:  # tried again with the next status
+            log.debug("the internal disk's size was not read: %s", e)
+        else:
+            total = rec.internal_total_bytes = (disk.total_bytes if disk else None) or 0
+    if total:
+        info["total_bytes"] = total
+    return info
 
 
 def known(bridge) -> Disk | None:
