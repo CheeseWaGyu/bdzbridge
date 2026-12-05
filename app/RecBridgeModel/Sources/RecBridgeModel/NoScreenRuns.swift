@@ -114,6 +114,7 @@ public enum BackgroundWork {
         }
         return await refresh(client: RecorderClient(host: host, transport: surroundings.transport(host)), store: store,
                              mac: defaults.string(forKey: DefaultsKey.recorderMac),
+                             wirelessMac: defaults.string(forKey: DefaultsKey.recorderWirelessMac),
                              givesTheGuide: guideSource(in: surroundings) == .recorder,
                              telling: .through(surroundings), told: KeptOnce.recorder(in: defaults).reading,
                              nextRun: nextNightlyRun())
@@ -196,6 +197,7 @@ public enum BackgroundWork {
         let client = RecorderClient(host: host, transport: surroundings.transport(host))
         let (sending, _) = await sendWaiting(client: client, store: store,
                                              mac: defaults.string(forKey: DefaultsKey.recorderMac),
+                                             wirelessMac: defaults.string(forKey: DefaultsKey.recorderWirelessMac),
                                              told: kept.reading, nextRun: nextNightlyRun()) { sending, news in
             if case .sent(let outcome) = sending { await notifications.queueFlushed(outcome) }
             if news.heldBackIsNews { await notifications.queueHeldBack() }
@@ -284,11 +286,13 @@ public enum BackgroundWork {
     /// that hands none, nothing of it is done and nothing comes to `Telling.kept`. `givesTheGuide` is handed on
     /// as well: whether the recorder is the device this home's guide is fetched from, which the entry says
     /// (`guideSource(in:)`), and whoever else asks says too.
-    public static func refresh(client: RecorderClient, store: GuideStore, mac: String?, givesTheGuide: Bool,
-                               telling: Telling, told: @escaping @Sendable () -> ToldOnce = { ToldOnce() },
+    public static func refresh(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
+                               givesTheGuide: Bool, telling: Telling,
+                               told: @escaping @Sendable () -> ToldOnce = { ToldOnce() },
                                nextRun: Date? = nil) async -> Bool {
         await RecorderDriver.refreshWithNoScreen(client, store: store, givesTheGuide: givesTheGuide, told: told,
-                                                 nextRun: nextRun, sendPacket: packet(for: client, mac: mac)) { found in
+                                                 nextRun: nextRun,
+                                                 sendPacket: packet(for: client, macs: [mac, wirelessMac])) { found in
             switch found {
             case .heldBack: await telling.heldBack()
             case .queue(let outcome): await telling.flushed(outcome)
@@ -323,8 +327,8 @@ public enum BackgroundWork {
     /// before anything goes on the network; what it came to is said here as the action's own `Sending`.
     static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?,
                             now: Date = Date()) async -> Sending {
-        await sendWaiting(client: client, store: store, mac: mac, told: { ToldOnce() }, nextRun: nil, now: now,
-                          tell: { _, _ in }).sending
+        await sendWaiting(client: client, store: store, mac: mac, wirelessMac: nil, told: { ToldOnce() }, nextRun: nil,
+                          now: now, tell: { _, _ in }).sending
     }
 
     /// The same, handing back with the sending what it has to tell once (`NoScreenTold`), against what was told
@@ -333,12 +337,13 @@ public enum BackgroundWork {
     /// its withdrawal, and what to keep. The two are handed to `tell` inside the queue's turn, which is where the
     /// entry posts and keeps them; whether there is anything to tell is the driver's
     /// (`RecorderDriver.sendWithNoScreen`).
-    public static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?,
+    public static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
                                    told: @escaping @Sendable () -> ToldOnce, nextRun: Date?, now: Date = Date(),
                                    tell: @escaping @Sendable (NoScreenSending, NoScreenTold) async -> Void) async
         -> (sending: Sending, news: NoScreenTold) {
         let (came, news) = await RecorderDriver.sendWithNoScreen(client, store: store, told: told, nextRun: nextRun,
-                                                                 now: now, sendPacket: packet(for: client, mac: mac),
+                                                                 now: now,
+                                                                 sendPacket: packet(for: client, macs: [mac, wirelessMac]),
                                                                  tell: tell)
         let sending: Sending = switch came {
         case .nothingWaiting: .nothingWaiting
@@ -349,13 +354,19 @@ public enum BackgroundWork {
         return (sending, news)
     }
 
-    /// The magic packet for the recorder the client asks, to the MAC the app wrote down the last time it
-    /// reached it, and whether one went out: without a MAC there is nothing to send and nothing to wait for.
+    /// The magic packet for the recorder the client asks, to each MAC the app wrote down the last time it
+    /// reached it -- the wired one and the wireless one, since it does not say which it is on the network by --
+    /// and whether one went out: without a MAC there is nothing to send and nothing to wait for.
     /// It goes before the first probe (`RecorderDriver.reachWithNoScreen`), which saves five seconds the
     /// Shortcuts action can ill afford: how long the system lets it run in the background is not published.
-    private static func packet(for client: RecorderClient, mac: String?) -> @Sendable () -> Bool {
+    private static func packet(for client: RecorderClient, macs: [String?]) -> @Sendable () -> Bool {
         let host = client.host
-        return { mac.map { WakeOnLan.wake($0, addresses: WakeOnLan.addresses(forRecorderAt: host)) > 0 } ?? false }
+        let macs = macs.compactMap { $0 }
+        return {
+            macs.reduce(false) { went, mac in
+                WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host)) > 0 || went
+            }
+        }
     }
 
     /// What the action says with the television's sending beside the recorder's. With none -- no television

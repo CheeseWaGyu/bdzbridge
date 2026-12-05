@@ -18,6 +18,9 @@ public enum DefaultsKey {
     public static let recorderMac = "recorderMac"
     /// The address the recorder was at when it reported the MAC. See `RecorderDriver.findElsewhere`.
     static let recorderMacHost = "recorderMacHost"
+    /// Its wireless MAC, which it is woken at as well, being on Wi-Fi for all the app can tell (issue #185). Read
+    /// from the recorder at each attach, never typed; gone with the MAC above. See `RecorderHost.keepWirelessMAC`.
+    static let recorderWirelessMac = "recorderWirelessMac"
     /// Whether it gives a guide, as it said of itself (`RecorderDescription.epgCapable`): written either way at
     /// every attach that takes a recorder up (`RecorderHost.keepWhetherItGivesAGuide`), so that one that gives a
     /// guide, put in the place of one that gives none, puts it right. Unset, a recorder never heard, it counts as

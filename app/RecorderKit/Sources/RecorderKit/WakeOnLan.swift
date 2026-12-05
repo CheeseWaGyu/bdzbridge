@@ -15,8 +15,9 @@ import os
 /// BDZ-FBT4100 does on its own after a while. Only a magic packet gets it back, and the recorder tells us
 /// it supports one: `X_WakeupOnLAN` is `1` in its `description.xml`.
 ///
-/// The address to send to comes from the recorder itself (`X_GetPrivateIp` gives `macAddress`), so nobody
-/// has to type it in — iOS cannot read the ARP table, which is the only other place it could come from.
+/// The addresses to send to come from the recorder itself (`X_GetPrivateIp` gives `macAddress` and
+/// `wirelessMacAddress`, and a packet goes to both: `SessionState.macsToWake`), so nobody has to type them in —
+/// iOS cannot read the ARP table, which is the only other place they could come from.
 public enum WakeOnLan {
     /// Accepts the shapes a recorder or a person writes a MAC in: colons, hyphens, or nothing at all, in
     /// either case. Returns the lower-case colon form, or nil if it is not six bytes.

@@ -267,9 +267,10 @@ public actor RecorderClient {
         try XmlNode.parse(try await pvr("X_GetFirmwareVersion")).firstDescendantText("version") ?? ""
     }
 
-    /// The recorder's own network settings. `macAddress` is the wired side and is what a magic packet has
-    /// to be addressed to; `wireless` is the Wi-Fi side. Worth reading while the recorder is answering,
-    /// because it is the only way an iOS app can learn the address to wake it at later: ARP is off limits.
+    /// The recorder's own network settings. `macAddress` is the wired side, `wireless` the Wi-Fi side, and the
+    /// answer does not say which of them the recorder is on the network by: a magic packet goes to both (issue
+    /// #185: one on Wi-Fi did not wake to the wired one). Worth reading while the recorder is answering, because
+    /// it is the only way an iOS app can learn the addresses to wake it at later: ARP is off limits.
     public func networkSettings() async throws -> NetworkSettings {
         let root = try XmlNode.parse(try await pvr("X_GetPrivateIp"))
         return NetworkSettings(mac: root.firstDescendantText("macAddress") ?? "",

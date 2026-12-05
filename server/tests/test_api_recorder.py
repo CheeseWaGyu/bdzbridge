@@ -157,7 +157,7 @@ def test_a_refresh_wakes_a_recorder_that_has_left_the_network(client, monkeypatc
     client.bridge.settings.recorder_mac = ""
     client.bridge.store.set_meta("recorder_mac", "f8:4e:17:00:00:00")
     assert client.post("/api/v1/epg/refresh", headers=H).json()["td"]["programs"] > 0
-    assert woke == ["f8:4e:17:00:00:00"]
+    assert woke == [["f8:4e:17:00:00:00"]]
     r = client.post("/api/v1/epg/refresh", headers=H)
     assert r.status_code == 503 and len(woke) == 2
     assert "Wake-on-LAN" in client.get("/api/v1/recorder", headers=H).json()["epg"]["last_error"]
@@ -172,7 +172,7 @@ def test_recorder_wake(client, monkeypatch):
     st = client.get("/api/v1/recorder", headers=H).json()
     assert st["reachable"] is False and st["mac"] == "f8:4e:17:00:00:00" and st["configured"] is True
     r = client.post("/api/v1/recorder/wake", headers=H).json()
-    assert r == {"awake": True, "mac": "f8:4e:17:00:00:00"} and calls == ["f8:4e:17:00:00:00"]
+    assert r == {"awake": True, "mac": "f8:4e:17:00:00:00"} and calls == [["f8:4e:17:00:00:00"]]
 
 async def _false():
     return False
@@ -196,7 +196,7 @@ def test_power_on_wakes_an_unreachable_recorder(client, monkeypatch):
     monkeypatch.setattr(wol, "wake", _wake)
     client.bridge.store.set_meta("recorder_mac", "f8:4e:17:00:00:00")
     assert client.post("/api/v1/recorder/power", headers=H).json() == {"power": "PowerOn"}
-    assert woke == ["f8:4e:17:00:00:00"] and client.bridge.recorder.xsrs.powered == 1
+    assert woke == [["f8:4e:17:00:00:00"]] and client.bridge.recorder.xsrs.powered == 1
 
 
 async def test_choosing_another_recorder_forgets_what_the_last_one_said(tmp_path, monkeypatch):
@@ -205,6 +205,7 @@ async def test_choosing_another_recorder_forgets_what_the_last_one_said(tmp_path
     store.replace_services("td", make_services())
     store.set_meta("recorder_udn", "uuid:first")
     store.set_meta("recorder_mac", "f8:4e:17:00:00:00")
+    store.set_meta("recorder_wireless_mac", "f8:4e:17:00:00:01")
     store.set_meta("warned_low_space", "1")
     store.set_title_summary("0x1", "前の録画")
     store.add_rule("サンプル", None, None, True, "DR")
@@ -225,9 +226,9 @@ async def test_choosing_another_recorder_forgets_what_the_last_one_said(tmp_path
             pass
 
     async def no_mac(client, host):
-        return None
+        return []
     monkeypatch.setattr(session, "RecorderClient", Client)
-    monkeypatch.setattr(session, "_discover_mac", no_mac)
+    monkeypatch.setattr(session, "_discover_macs", no_mac)
 
     await session.set_recorder(bridge, "192.0.2.10")  # the same recorder at a new address
     assert bridge.titles_cache and store.title_summary("0x1") == "前の録画" and store.channels("td")
@@ -236,6 +237,7 @@ async def test_choosing_another_recorder_forgets_what_the_last_one_said(tmp_path
     await session.set_recorder(bridge, "192.0.2.20")
     assert bridge.titles_cache is None and store.title_summary("0x1") is None and not store.channels("td")
     assert store.get_meta("warned_low_space") is None and store.get_meta("recorder_mac") is None
+    assert store.get_meta("recorder_wireless_mac") is None
     assert store.get_meta("recorder_udn") == "uuid:second"
     assert len(store.rules()) == 1  # the reader's own
     await bridge.close()

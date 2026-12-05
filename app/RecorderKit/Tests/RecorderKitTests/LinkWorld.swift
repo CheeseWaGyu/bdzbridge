@@ -123,6 +123,10 @@ final class LinkWorld: RecorderLinkHost {
         macReadAt = host
         events.append("MAC read at \(host)")
     }
+    /// The wireless MAC the last attach that read the recorder's network settings handed over, as it came; nil
+    /// before any. Beside `events` and not among them, which tests compare whole.
+    private(set) var wirelessMAC: String?
+    func keepWirelessMAC(_ text: String) { wirelessMAC = text }
     func forgetMac() { events.append("MAC forgotten") }
     /// What the last attach that took a recorder up said of whether it gives a guide; nil before any. Beside
     /// `events` and not among them, which tests compare whole.

@@ -105,5 +105,5 @@ class StoreBase:
             for table in ("programs", "channels", "logos", "auto_log", "title_summaries"):
                 self.db.execute(f"DELETE FROM {table}")
             self.db.execute("DELETE FROM meta WHERE key LIKE 'epg_refreshed:%' "
-                            "OR key IN ('warned_low_space', 'warned_low_usb', 'notified_conflicts', 'recorder_mac', 'usb_disk')")
+                            "OR key IN ('warned_low_space', 'warned_low_usb', 'notified_conflicts', 'recorder_mac', 'recorder_wireless_mac', 'usb_disk')")
 

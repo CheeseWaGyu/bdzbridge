@@ -40,28 +40,46 @@ async def set_recorder(bridge, host: str, persist: bool = True) -> RecorderClien
     if persist:
         bridge.store.set_meta("recorder_host", host)
         bridge.store.set_meta("recorder_name", info.friendly_name)
-    if not bridge.settings.recorder_mac and (mac := await _discover_mac(client, host)):
-        bridge.store.set_meta("recorder_mac", mac)  # for Wake-on-LAN later
+    if not bridge.settings.recorder_mac and (found := await _discover_macs(client, host)):
+        bridge.store.set_meta("recorder_mac", found[0])  # for Wake-on-LAN later
+        if len(found) > 1:
+            bridge.store.set_meta("recorder_wireless_mac", found[1])
+        else:  # a recorder replaced by a wired-only one leaves no stale address
+            bridge.store.delete_meta("recorder_wireless_mac")
     return client
 
 
-async def _discover_mac(client, host: str) -> str | None:
-    """The recorder hands out its own MAC, which beats hoping the OS has it in ARP: that needs the host to
-    have talked to the recorder recently and to be on the same segment. ARP stays as the fallback for a
-    recorder too old to answer."""
+async def _discover_macs(client, host: str) -> list[str]:
+    """The recorder hands out its own MACs, which beats hoping the OS has one in ARP: that needs the host to
+    have talked to the recorder recently and to be on the same segment. It answers both the wired and the
+    Wi-Fi one and does not say which is in use, so both are kept and both are woken. ARP stays as the fallback
+    for a recorder too old to answer (or one that gives neither)."""
+    found: list[str] = []
     try:
         async with client.lock:
             settings = await client.xsrs.private_ip()
     except Exception as e:  # any recorder that does not answer this leaves ARP to try
         log.debug("X_GetPrivateIp did not answer: %s", e)
     else:
-        if mac := wol.normalize_mac(settings.get("macAddress", "")):
-            return mac
-    return await wol.mac_for(host)
+        for key in ("macAddress", "wirelessMacAddress"):
+            mac = wol.normalize_mac(settings.get(key) or "")
+            if mac and mac not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff") and mac not in found:
+                found.append(mac)
+    if not found and (mac := await wol.mac_for(host)):
+        found.append(mac)
+    return found
+
+
+def macs(bridge: Bridge) -> list[str]:
+    """Every address to wake the recorder at: the override alone when it is set, else what was saved."""
+    if bridge.settings.recorder_mac:
+        return [bridge.settings.recorder_mac]
+    saved = (bridge.store.get_meta("recorder_mac"), bridge.store.get_meta("recorder_wireless_mac"))
+    return [m for m in saved if m]
 
 
 def mac(bridge: Bridge) -> str | None:
-    return bridge.settings.recorder_mac or bridge.store.get_meta("recorder_mac")
+    return next(iter(macs(bridge)), None)
 
 
 async def reachable(bridge) -> bool:
@@ -75,7 +93,7 @@ async def wake(bridge) -> bool:
         raise HTTPException(409, "the recorder's MAC address is not known; set BDZBRIDGE_RECORDER_MAC")
     if await wol.port_open(rec.host, 64220):
         return True
-    return await wol.wake(rec.host, mac(bridge))
+    return await wol.wake(rec.host, macs(bridge))
 
 
 async def find_moved(bridge) -> bool:

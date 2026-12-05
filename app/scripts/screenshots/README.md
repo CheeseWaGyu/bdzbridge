@@ -32,8 +32,12 @@ app/scripts/screenshots/capture.sh <デバイスUDID> [ラベル]
 **寸法は App Store Connect の指示に従うこと。** 寸法はシミュレータの機種で決まるので、
 要求された寸法の機種を作って使う。
 
+2026-11 の App Store Connect で必須だった欄は、「Dynamic Island 搭載 iPhone（中型ディスプレイ）」と
+「iPad 13 インチディスプレイ」の 2 つ。iPhone はこの欄の寸法で撮る（それより大きい iPhone の欄は出ていなかった）。
+
 | 要求寸法 | 機種 |
 |---|---|
+| 1206×2622 | iPhone 17 Pro（Dynamic Island 搭載 iPhone・中型。ほかに 1179×2556） |
 | 1284×2778 | iPhone 14 Plus / 13 Pro Max / 12 Pro Max |
 | 1242×2688 | iPhone 11 Pro Max / Xs Max |
 | 1320×2868 | iPhone 17 Pro Max / 16 Pro Max |
