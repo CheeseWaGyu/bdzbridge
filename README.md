@@ -8,7 +8,7 @@ Sony 非公式のソフトウェアです。レコーダーやテレビが LAN �
 
 ## 入手
 
-RecBridge は iPhone（iOS 17 以降）向けに、[App Store](https://apps.apple.com/jp/app/recbridge/id6812831646) で配布しています。App Store にあるのは 0.4 で、iPhone 専用です。「0.5 から」と書いたものは、次の版から使えます。0.5 からは iPad（iPadOS 17 以降）でも動きます。
+RecBridge は iPhone（iOS 17 以降）と iPad（iPadOS 17 以降）向けに、[App Store](https://apps.apple.com/jp/app/recbridge/id6812831646) で配布しています。App Store にあるのは 0.5 です。
 
 ### 自分でビルドする
 
