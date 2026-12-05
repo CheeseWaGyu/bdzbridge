@@ -1489,26 +1489,53 @@ extension AndroidBridgeTests {
     }
 
     /// The television's registration and the helper's token are kept in files of the folder that never leaves the
-    /// device: read back as written, gone once removed, and a file that does not read as one is none.
-    func testTheRegistrationIsKeptInTheFolderThatStaysOnTheDevice() throws {
+    /// device, sealed: read back as written, never on file as they were written, gone once removed, and a file that
+    /// does not open -- one written unsealed among them -- or that does not read as one is none. With no sealer, or a
+    /// seal that fails, nothing is written.
+    func testTheRegistrationIsKeptSealedInTheFolderThatStaysOnTheDevice() throws {
         let kept = folder.appendingPathComponent("kept")
-        let credentials = KeptTVCredentials(folder: kept)
-        XCTAssertNil(credentials.load())
-        let registration = TVCredentials(clientID: "BDBridge:kept", cookie: "cookie", cookieReceived: Date(),
+        let registration = TVCredentials(clientID: "BDBridge:kept", cookie: "cookie-kept", cookieReceived: Date(),
                                          cookieMaxAge: 1_209_600)
+
+        let unsealed = KeptSeal()
+        KeptTVCredentials(folder: kept, seal: unsealed).save(registration)
+        KeptTVHelperToken(folder: kept, seal: unsealed).save("token-kept")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: KeptTVCredentials(folder: kept).file.path),
+                       "a registration was written with no sealer")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: KeptTVHelperToken(folder: kept).file.path),
+                       "a token was written with no sealer")
+
+        let seal = KeptSeal()
+        seal.set(MarkedSealer())
+        let credentials = KeptTVCredentials(folder: kept, seal: seal)
+        XCTAssertNil(credentials.load())
         credentials.save(registration)
-        XCTAssertEqual(KeptTVCredentials(folder: kept).load(), registration, "not read back as written")
+        XCTAssertEqual(KeptTVCredentials(folder: kept, seal: seal).load(), registration, "not read back as written")
+        let onFile = try String(contentsOf: credentials.file, encoding: .utf8)
+        XCTAssertFalse(onFile.contains("cookie-kept"), "the registration is on file as it was written")
         credentials.remove()
         XCTAssertNil(credentials.load())
-        try Data("not a registration".utf8).write(to: credentials.file)
+        try JSONEncoder().encode(registration).write(to: credentials.file)
+        XCTAssertNil(credentials.load(), "a registration written unsealed read as one")
+        try Data(MarkedSealer().seal("not a registration")!.utf8).write(to: credentials.file)
         XCTAssertNil(credentials.load(), "a file that is no registration read as one")
 
-        let token = KeptTVHelperToken(folder: kept)
+        let token = KeptTVHelperToken(folder: kept, seal: seal)
         XCTAssertNil(token.load())
-        token.save("token")
-        XCTAssertEqual(KeptTVHelperToken(folder: kept).load(), "token")
+        token.save("token-kept")
+        XCTAssertEqual(KeptTVHelperToken(folder: kept, seal: seal).load(), "token-kept")
+        XCTAssertFalse(try String(contentsOf: token.file, encoding: .utf8).contains("token-kept"),
+                       "the token is on file as it was written")
         token.remove()
         XCTAssertNil(token.load())
+        try Data("token-kept".utf8).write(to: token.file)
+        XCTAssertNil(token.load(), "a token written unsealed read as one")
+
+        seal.set(FailingSealer())
+        token.save("another")
+        XCTAssertNil(KeptTVHelperToken(folder: kept, seal: seal).load())
+        XCTAssertEqual(try String(contentsOf: token.file, encoding: .utf8), "token-kept",
+                       "a seal that failed wrote over the file")
     }
 
     /// A station hidden, moved and put back, as the guide then shows them; kept in the cache, so that the list read
@@ -1737,4 +1764,19 @@ extension AndroidBridgeTests {
         XCTAssertFalse(block.row.markIsRed)
         XCTAssertTrue(block.spoken.hasSuffix("、予約"), block.spoken)
     }
+}
+
+/// A sealer for the tests: marks the text and turns it round, so that nothing is on file as it was given and only what
+/// it sealed opens. Not a cipher: the Keystore's is Kotlin's (Kept.kt), tried on a device.
+private struct MarkedSealer: KeptSealer {
+    func seal(_ text: String) -> String? { "sealed:" + String(text.reversed()) }
+    func open(_ sealed: String) -> String? {
+        sealed.hasPrefix("sealed:") ? String(sealed.dropFirst("sealed:".count).reversed()) : nil
+    }
+}
+
+/// A sealer whose every seal fails, as a Keystore that cannot be reached would.
+private struct FailingSealer: KeptSealer {
+    func seal(_ text: String) -> String? { nil }
+    func open(_ sealed: String) -> String? { nil }
 }

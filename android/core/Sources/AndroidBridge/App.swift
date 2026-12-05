@@ -141,6 +141,10 @@ public final class RecBridgeApp: Sendable {
     /// Who draws the demo's station tiles. Told before `start`, which seeds the demo's guide when the demo is on.
     public func drawsTiles(_ drawer: some TileDrawer) { tiles.set(drawer) }
 
+    /// Who seals the files kept in the folder that stays on the device (`KeptSeal`): told once for the process, before
+    /// the model is opened or the overnight run made, either of which may read the television's registration.
+    public static func sealsKeptFiles(_ sealer: some KeptSealer) { KeptSeal.shared.set(sealer) }
+
     /// The network under the device has changed (an address came or went, the default network was lost): what the
     /// iOS app's `NWPathMonitor` tells the model at each path update. The model looks at the addresses itself and
     /// asks again only if they have changed. Callable from any thread.

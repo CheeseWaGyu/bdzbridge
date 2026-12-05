@@ -161,6 +161,9 @@ object RecBridge {
     fun open(context: Context) {
         if (opening) return
         opening = true
+        // Before anything of Swift's reads the television's registration: on the main thread, as the first call to
+        // Swift in the process has to be (`night`).
+        RecBridgeApp.sealsKeptFiles(KeystoreSealer)
         // At each start of the app, as the iOS app asks at each launch (Night.kt).
         scope.launch { Night.ask(context) }
         val files = context.filesDir.absolutePath
@@ -246,6 +249,8 @@ object RecBridge {
      * first on a worker's thread, in a process WorkManager started, nothing on the main actor would ever run.
      */
     internal suspend fun night(context: Context): NightRun = withContext(Dispatchers.Main) {
+        // The run reads the television's registration and the helper's token, which are sealed (Kept.kt).
+        RecBridgeApp.sealsKeptFiles(KeystoreSealer)
         NightRun.make(context.filesDir.absolutePath, context.noBackupFilesDir.absolutePath, arena)
     }
 
