@@ -90,7 +90,7 @@ television has been sent; the settings say the time under either.
   screen is on what the iOS screen runs with `task(id:)`), `Settings.swift` (the settings, whose fields keep what is typed and
   take the model's value when the model sets them itself), `Television.swift` (the television's sheets, its part of
   the settings and the televisions a search found), `Kept.swift` (where the television's registration and the
-  helper's token are kept), `Night.swift` (the overnight run, and the rule that it goes only on the network of a device
+  helper's token are kept, sealed by `KeystoreSealer` in `app/.../Kept.kt` with a key the Android Keystore keeps), `Night.swift` (the overnight run, and the rule that it goes only on the network of a device
   saved), `Channels.swift` (the stations' page) and `Sheets.swift`
   (the sheets, a window made as a sheet opens and
   ended as it closes, doing for the sheet what the iOS sheet does with `onChange` and `task(id:)`). A window is a plain class, since swift-java
