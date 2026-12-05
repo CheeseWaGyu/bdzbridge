@@ -29,9 +29,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,11 +55,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -537,13 +540,25 @@ private fun StationRuler(grid: GridDay, window: Window, logos: Map<Long, ImageBi
 @Composable
 private fun ZoomButtons(grid: GridDay, modifier: Modifier) {
     Row(modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalIconButton(onClick = { RecBridge.zoom(growing = false) }, enabled = grid.canShrink,
-                              modifier = Modifier.shadow(2.dp, CircleShape)) {
-            Icon(Icons.Default.Remove, contentDescription = grid.shrinkLabel)
-        }
-        FilledTonalIconButton(onClick = { RecBridge.zoom(growing = true) }, enabled = grid.canGrow,
-                              modifier = Modifier.shadow(2.dp, CircleShape)) {
-            Icon(Icons.Default.Add, contentDescription = grid.growLabel)
-        }
+        ZoomButton(Icons.Default.Remove, grid.shrinkLabel, grid.canShrink) { RecBridge.zoom(growing = false) }
+        ZoomButton(Icons.Default.Add, grid.growLabel, grid.canGrow) { RecBridge.zoom(growing = true) }
+    }
+}
+
+/**
+ * A filled tonal icon button with a shadow, over the grid. The shadow is the surface's own, drawn at the button's
+ * 40 dp: one put on an icon button's modifier is drawn at the 48 dp its touch target takes, and showed as a ring
+ * past the button's edge. Unable, it is laid on the surface's colour, so that the grid and the shadow do not show
+ * through it.
+ */
+@Composable
+private fun ZoomButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = IconButtonDefaults.filledTonalIconButtonColors()
+    Surface(onClick = onClick, enabled = enabled, shape = CircleShape, shadowElevation = 2.dp,
+            color = if (enabled) colors.containerColor
+                    else colors.disabledContainerColor.compositeOver(MaterialTheme.colorScheme.surface),
+            contentColor = if (enabled) colors.contentColor else colors.disabledContentColor,
+            modifier = Modifier.semantics { role = Role.Button }) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label) }
     }
 }

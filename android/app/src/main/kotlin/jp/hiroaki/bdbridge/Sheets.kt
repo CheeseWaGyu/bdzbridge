@@ -3,9 +3,11 @@ package jp.hiroaki.bdbridge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -273,15 +277,20 @@ private fun Offer(sheet: ProgrammeSheetScreen, free: Boolean,
     val words = RecBridge.sheetWords
     SectionHeading(sheet.reserveHeading)
     if (sheet.destinations.isNotEmpty()) {
-        ListItem(headlineContent = { Text(sheet.destinationLabel) }, colors = clear(), trailingContent = {
+        LabelAndChoice(sheet.destinationLabel) {
             SingleChoiceSegmentedButtonRow {
                 sheet.destinations.forEachIndexed { index, choice ->
                     SegmentedButton(selected = sheet.device == choice.code, enabled = free,
                                     onClick = { act { chooseDevice(choice.code) } },
-                                    shape = SegmentedButtonDefaults.itemShape(index, sheet.destinations.size)) { Text(choice.label) }
+                                    shape = SegmentedButtonDefaults.itemShape(index, sheet.destinations.size)) {
+                        // The row takes the narrowest width its labels say they can be, and Japanese may break after
+                        // almost any character, so a label folded a character or two to a line. Sized to its one line,
+                        // a label says that is its narrowest; only a row narrower than that folds it.
+                        Text(choice.label, Modifier.width(IntrinsicSize.Max))
+                    }
                 }
             }
-        })
+        }
     } else if (sheet.destinationAlone.isNotEmpty()) {
         Value(sheet.destinationLabel, sheet.destinationAlone)
     }
@@ -526,6 +535,50 @@ private fun clear() = ListItemDefaults.colors(containerColor = Color.Transparent
 private fun Value(label: String, value: String) {
     ListItem(headlineContent = { Text(label) }, trailingContent = { Text(value, style = MaterialTheme.typography.bodyLarge) },
              colors = clear(), modifier = Modifier.padding(horizontal = 8.dp))
+}
+
+/**
+ * A label and a choice of buttons, laid out as a list row is (`Value`, `Pick`): side by side where the label fits on
+ * one line beside the choice at the narrowest width the choice says it can be, and where not -- a narrow phone, a
+ * large font -- the choice on a line of its own under the label, across the row. A list row measures what is at its
+ * end first and gives the label what is left, which squeezed the label a character to a line.
+ */
+@Composable
+private fun LabelAndChoice(label: String, choice: @Composable () -> Unit) {
+    val text: @Composable () -> Unit = {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+    Layout(contents = listOf(text, choice),
+           modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp)) {
+        (labels, choices), constraints ->
+        val labelled = labels.single()
+        val chosen = choices.single()
+        val width = constraints.maxWidth
+        val gap = 16.dp.roundToPx()
+        val besides = constraints.hasBoundedWidth.not() ||
+            labelled.maxIntrinsicWidth(Constraints.Infinity) + gap + chosen.minIntrinsicWidth(Constraints.Infinity) <= width
+        if (besides) {
+            val buttons = chosen.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val words = labelled.measure(
+                if (constraints.hasBoundedWidth) Constraints(maxWidth = (width - buttons.width - gap).coerceAtLeast(0))
+                else Constraints())
+            val across = if (constraints.hasBoundedWidth) width else words.width + gap + buttons.width
+            val height = maxOf(words.height, buttons.height, constraints.minHeight)
+            layout(across, height) {
+                words.place(0, (height - words.height) / 2)
+                buttons.place(across - buttons.width, (height - buttons.height) / 2)
+            }
+        } else {
+            val words = labelled.measure(Constraints(maxWidth = width))
+            val buttons = chosen.measure(Constraints.fixedWidth(width))
+            val spacing = 8.dp.roundToPx()
+            val height = maxOf(words.height + spacing + buttons.height, constraints.minHeight)
+            layout(width, height) {
+                words.place(0, 0)
+                buttons.place(0, words.height + spacing)
+            }
+        }
+    }
 }
 
 /** A label and a choice, which opens what it can be changed to. */
