@@ -500,8 +500,11 @@ class DemoTests {
     }
 
     /**
-     * With the demo's television registered, a programme's sheet offers both devices, each name on one line: the row
-     * takes the narrowest width its labels say they can be, and a Japanese label folded a character or two to a line.
+     * With the demo's television registered, a programme's sheet offers both devices, each name on one line, and
+     * 予約先 on one line too: the choice takes the narrowest width its names say they can be, and a Japanese name
+     * folded a character or two to a line; and a list row gives its label what the choice at its end leaves, which
+     * squeezed 予約先 a character to a line where the screen is narrow or the font large. Run at the device's own
+     * width and font; a narrow one, or a large font, lays the choice under the label.
      */
     @Test fun aProgrammesSheetOffersBothDevicesEachOnOneLine() {
         openTheDemo()
@@ -510,12 +513,15 @@ class DemoTests {
         compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000)
         compose.onAllNodesWithText("放送中")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("予約先"), 30_000)
-        for (label in listOf("レコーダー", "テレビ")) {
-            val text = compose.onNode(hasText(label) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
-                .fetchSemanticsNode()
+        val lines = { matcher: SemanticsMatcher ->
             val layouts = mutableListOf<TextLayoutResult>()
-            text.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            assertEquals("$label is folded", 1, layouts.single().lineCount)
+            compose.onNode(matcher, useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            layouts.single().lineCount
+        }
+        assertEquals("予約先 is folded", 1, lines(hasText("予約先")))
+        for (label in listOf("レコーダー", "テレビ")) {
+            assertEquals("$label is folded", 1, lines(hasText(label) and hasAnyAncestor(isSelectable())))
         }
     }
 
