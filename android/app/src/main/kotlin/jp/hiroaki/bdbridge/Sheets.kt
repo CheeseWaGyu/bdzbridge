@@ -3,6 +3,7 @@ package jp.hiroaki.bdbridge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -278,7 +279,12 @@ private fun Offer(sheet: ProgrammeSheetScreen, free: Boolean,
                 sheet.destinations.forEachIndexed { index, choice ->
                     SegmentedButton(selected = sheet.device == choice.code, enabled = free,
                                     onClick = { act { chooseDevice(choice.code) } },
-                                    shape = SegmentedButtonDefaults.itemShape(index, sheet.destinations.size)) { Text(choice.label) }
+                                    shape = SegmentedButtonDefaults.itemShape(index, sheet.destinations.size)) {
+                        // The row takes the narrowest width its labels say they can be, and Japanese may break after
+                        // almost any character, so a label folded a character or two to a line. Sized to its one line,
+                        // a label says that is its narrowest; a screen too narrow for it still folds it.
+                        Text(choice.label, Modifier.width(IntrinsicSize.Max))
+                    }
                 }
             }
         })

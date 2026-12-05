@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -62,6 +64,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -485,6 +488,39 @@ class DemoTests {
      */
     @Test fun theDemosTelevisionIsFoundRegisteredAndTakenAwayInTheSettings() {
         openTheDemo()
+        registerTheDemosTelevision()
+
+        val settings = compose.onNode(hasScrollToNodeAction())
+        settings.performScrollToNode(hasText("テレビを外す"))
+        compose.onNode(hasText("テレビを外す") and hasClickAction()).performClick()
+        compose.waitUntilAtLeastOneExists(hasText("テレビを外しますか？"), 10_000)
+        compose.onNode(hasText("外す") and hasClickAction()).performClick()
+        compose.waitUntilDoesNotExist(hasText("テレビを外す"), 10_000)
+        settings.performScrollToNode(hasText("アドレスを入力して追加"))
+    }
+
+    /**
+     * With the demo's television registered, a programme's sheet offers both devices, each name on one line: the row
+     * takes the narrowest width its labels say they can be, and a Japanese label folded a character or two to a line.
+     */
+    @Test fun aProgrammesSheetOffersBothDevicesEachOnOneLine() {
+        openTheDemo()
+        registerTheDemosTelevision()
+        destination("番組表").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000)
+        compose.onAllNodesWithText("放送中")[0].performClick()
+        compose.waitUntilAtLeastOneExists(hasText("予約先"), 30_000)
+        for (label in listOf("レコーダー", "テレビ")) {
+            val text = compose.onNode(hasText(label) and hasAnyAncestor(isSelectable()), useUnmergedTree = true)
+                .fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertEquals("$label is folded", 1, layouts.single().lineCount)
+        }
+    }
+
+    /** The demo's television, found by the settings' search, tapped, and registered by the number its sheet says. */
+    private fun registerTheDemosTelevision() {
         destination("設定").performClick()
         compose.waitUntilAtLeastOneExists(hasText("機種"), 30_000)
         val settings = compose.onNode(hasScrollToNodeAction())
@@ -503,13 +539,6 @@ class DemoTests {
         compose.waitUntilAtLeastOneExists(register and isEnabled(), 10_000)
         compose.onNode(register).performClick()
         compose.waitUntilDoesNotExist(hasText("4 桁の番号"), 30_000)
-
-        settings.performScrollToNode(hasText("テレビを外す"))
-        compose.onNode(hasText("テレビを外す") and hasClickAction()).performClick()
-        compose.waitUntilAtLeastOneExists(hasText("テレビを外しますか？"), 10_000)
-        compose.onNode(hasText("外す") and hasClickAction()).performClick()
-        compose.waitUntilDoesNotExist(hasText("テレビを外す"), 10_000)
-        settings.performScrollToNode(hasText("アドレスを入力して追加"))
     }
 
     /**
