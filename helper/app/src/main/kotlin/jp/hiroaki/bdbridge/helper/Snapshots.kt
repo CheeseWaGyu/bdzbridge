@@ -29,6 +29,21 @@ class TypeState(
 }
 
 /**
+ * How many rows the last read of the store gave, of every app, and how many of them were the tuner's: channels of
+ * the tuner's package and a type the helper knows, programmes of those channels. Shown on the screen and by
+ * `/v1/info`, for a television whose copies hold channels and no programmes.
+ */
+class StoreRows(val channels: Int, val tunerChannels: Int, val programs: Int, val tunerPrograms: Int) {
+    fun toJson(): JSONObject = JSONObject().put("channels", channels).put("tunerChannels", tunerChannels)
+        .put("programs", programs).put("tunerPrograms", tunerPrograms)
+
+    companion object {
+        fun fromJson(o: JSONObject) = StoreRows(o.getInt("channels"), o.getInt("tunerChannels"), o.getInt("programs"),
+            o.getInt("tunerPrograms"))
+    }
+}
+
+/**
  * The copies the API answers from: one gzipped JSON file per broadcasting type, the channel list and
  * the logos per type, each with an ETag. A copy is rebuilt in the background after the tuner's store has
  * changed and gone quiet, and kept as one generation swapped in atomically, so a request never waits
@@ -44,6 +59,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
     @Volatile var tunerLastWrite: Long? = null; private set
     @Volatile var lastBuildMs: Long? = null; private set
     @Volatile var lastBuildError: String? = null; private set
+    @Volatile var storeRows: StoreRows? = null; private set
     private var dirtySince: Long? = null
 
     init {
@@ -77,8 +93,11 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
         }
         val started = System.currentTimeMillis()
         try {
-            val channels = TvGuide.channels(resolver)
-            val programs = TvGuide.programs(resolver, channels)
+            val channelRead = TvGuide.channels(resolver)
+            val channels = channelRead.kept
+            val programRead = TvGuide.programs(resolver, channels)
+            val programs = programRead.kept
+            val rows = StoreRows(channelRead.rows, channels.size, programRead.rows, programs.values.sumOf { it.length() })
             val present = channels.map { it.bt }.toSet()
             val newTypes = HashMap<String, TypeState>()
             for (bt in TvGuide.TYPES) {
@@ -125,6 +144,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
                 channelsEtag = etagOf(channelsBody)
                 dirtySince = null
                 lastBuildError = null
+                storeRows = rows
                 lastBuildMs = System.currentTimeMillis() - started
                 save()
             }
@@ -199,6 +219,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
             val l = o.optJSONObject("logosEtag") ?: JSONObject()
             for (bt in l.keys()) logosEtag[bt] = l.getString(bt)
             tunerLastWrite = if (o.isNull("tunerLastWrite")) null else o.getLong("tunerLastWrite")
+            storeRows = o.optJSONObject("storeRows")?.let(StoreRows::fromJson)
         } catch (e: Exception) {
             Log.w(TAG, "state: $e")
             types.clear()
@@ -212,6 +233,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
         for ((bt, e) in logosEtag) l.put(bt, e)
         val o = JSONObject().put("types", t).put("channelsEtag", channelsEtag ?: JSONObject.NULL).put("logosEtag", l)
             .put("tunerLastWrite", tunerLastWrite ?: JSONObject.NULL)
+            .put("storeRows", storeRows?.toJson() ?: JSONObject.NULL)
         writeAtomic(stateFile, o.toString().toByteArray())
     }
 

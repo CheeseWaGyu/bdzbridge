@@ -25,6 +25,14 @@ class Channel(
  * The store refuses a WHERE clause from a caller with only READ_TV_LISTINGS, so everything is read and
  * narrowed here. Only channels, programmes and logos are read; never what was watched or recommended.
  */
+/**
+ * What a read of the store gave: what the helper keeps, and how many rows the store gave in all. The store shows an
+ * app that holds READ_TV_LISTINGS only its own rows and the rows marked searchable, in each table apart
+ * (TvProvider.createSqlParams), so the count tells a store that shows the helper no programmes from programmes it
+ * cannot tie to the tuner's channels.
+ */
+class Read<T>(val kept: T, val rows: Int)
+
 object TvGuide {
     const val TUNER = "com.sony.dtv.tvinput.tuner"
     val TYPES = listOf("td", "bs", "cs", "bs4k", "cs4k")
@@ -43,12 +51,14 @@ object TvGuide {
         else -> null
     }
 
-    fun channels(cr: ContentResolver): List<Channel> {
+    fun channels(cr: ContentResolver): Read<List<Channel>> {
         val out = ArrayList<Channel>()
+        var rows = 0
         val projection = arrayOf("_id", "package_name", "input_id", "display_number", "display_name",
             "original_network_id", "transport_stream_id", "service_id", "service_type", "browsable", "internal_provider_data")
         cr.query(CHANNELS, projection, null, null, null)?.use { c ->
             while (c.moveToNext()) {
+                rows++
                 if (c.getString(1) != TUNER) continue
                 val bt = typeOf(c.getString(2)) ?: continue
                 out.add(Channel(
@@ -60,19 +70,21 @@ object TvGuide {
                 ))
             }
         }
-        return out
+        return Read(out, rows)
     }
 
     /** Every programme of the given channels, grouped by broadcasting type, as rows the API serves. */
-    fun programs(cr: ContentResolver, channels: List<Channel>): Map<String, JSONArray> {
+    fun programs(cr: ContentResolver, channels: List<Channel>): Read<Map<String, JSONArray>> {
         val byId = channels.associateBy { it.id }
         val out = HashMap<String, JSONArray>()
+        var rows = 0
         val projection = arrayOf("channel_id", "title", "start_time_utc_millis", "end_time_utc_millis",
             "short_description", "long_description", "broadcast_genre", "canonical_genre", "content_rating",
             "video_width", "video_height", "internal_provider_flag1", "internal_provider_flag2",
             "internal_provider_flag3", "internal_provider_flag4", "internal_provider_data", "recording_prohibited")
         cr.query(PROGRAMS, projection, null, null, null)?.use { c ->
             while (c.moveToNext()) {
+                rows++
                 val channel = byId[c.getLong(0)] ?: continue
                 val row = JSONObject()
                 row.put("sid", channel.sid)
@@ -109,7 +121,7 @@ object TvGuide {
                 out.getOrPut(channel.bt) { JSONArray() }.put(row)
             }
         }
-        return out
+        return Read(out, rows)
     }
 
     fun logo(cr: ContentResolver, channelId: Long): ByteArray? = try {
