@@ -96,7 +96,7 @@ fun ChannelsPage(close: () -> Unit) {
             }
         }
     }
-    if (resetting && shown != null && handle != null) {
+    if (resetting && shown != null) {
         AlertDialog(onDismissRequest = { resetting = false },
                     text = { Text(shown.resetQuestion) },
                     confirmButton = {
@@ -107,7 +107,7 @@ fun ChannelsPage(close: () -> Unit) {
                     },
                     dismissButton = { TextButton(onClick = { resetting = false }) { Text(RecBridge.sheetWords.cancelLabel) } })
     }
-    if (shown != null && handle != null && shown.failure.isNotEmpty()) {
+    if (shown != null && shown.failure.isNotEmpty()) {
         AlertDialog(onDismissRequest = { scope.launch { handle.failureClosed() } },
                     confirmButton = { TextButton(onClick = { scope.launch { handle.failureClosed() } }) { Text(RecBridge.sheetWords.okLabel) } },
                     title = { Text(RecBridge.guideWords.channelsFailureTitle) }, text = { Text(shown.failure) })

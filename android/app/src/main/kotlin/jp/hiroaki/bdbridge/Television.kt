@@ -95,7 +95,7 @@ fun TVRegisterSheetView(request: TVSheetRequest, close: () -> Unit) {
                 supportingText = { Text(words.hostNote) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth())
-            if (sheet?.askingForPIN == true && handle != null) {
+            if (sheet?.askingForPIN == true) {
                 val pin by handle.pinField.text.collectAsState()
                 OutlinedTextField(value = pin, onValueChange = { handle.pinField.type(it) },
                                   label = { Text(words.pinPlaceholder) }, singleLine = true,
