@@ -1,6 +1,6 @@
 <script>
   // Detail sheet for one recording: programme text, play on the TV, protect, delete.
-  import { api, fmtDateTime } from '../../api.js'
+  import { api, fmtDateTime, fmtMB } from '../../api.js'
   import { toast } from '../../store.svelte.js'
   import JobModal from './JobModal.svelte'
   let { title, onclose, onchanged, onplayback } = $props()
@@ -63,6 +63,6 @@
 
 {#if confirm}
   <JobModal title="この録画を削除しますか？" confirmLabel="削除する" {busy}
-    lines={[t.title, `${fmtDateTime(t.start)} · ${t.service_name ?? ''} · ${Math.round(t.duration_sec / 60)}分${t.size_mb ? ' · ' + (t.size_mb / 1024).toFixed(1) + 'GB' : ''}`, 'レコーダーから消えます。元に戻せません。']}
+    lines={[t.title, `${fmtDateTime(t.start)} · ${t.service_name ?? ''} · ${Math.round(t.duration_sec / 60)}分${t.size_mb ? ' · ' + fmtMB(t.size_mb) : ''}`, 'レコーダーから消えます。元に戻せません。']}
     onconfirm={remove} onclose={() => (confirm = false)} />
 {/if}

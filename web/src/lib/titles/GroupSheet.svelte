@@ -1,6 +1,6 @@
 <script>
   // One programme group: its episodes with selection, bulk delete, and protection for the selection or the whole group.
-  import { api } from '../../api.js'
+  import { api, fmtMB } from '../../api.js'
   import { toast } from '../../store.svelte.js'
   import { cancelJob, outcome, runBulk } from '../../jobs.svelte.js'
   import PickRow from './PickRow.svelte'
@@ -63,7 +63,7 @@
 <div class="sheet-bg" onclick={onclose} role="presentation"></div>
 <div class="sheet">
   <div class="row" style="justify-content: space-between"><h2>{group.name}</h2><button class="chip" onclick={onclose}>閉じる</button></div>
-  <p class="muted">{members.length} 件 · 合計 {(totalSize / 1024).toFixed(1)}GB</p>
+  <p class="muted">{members.length} 件 · 合計 {fmtMB(totalSize)}</p>
   <div class="row" style="margin-bottom: 6px; flex-wrap: wrap">
     <button class="chip" onclick={() => pickAll(true)}>保護以外をすべて選択</button><button class="chip" onclick={() => pickAll(false)}>選択解除</button>
     <span class="chip-gap" style="height: 20px"></span>
@@ -78,7 +78,7 @@
     {/each}
   </div>
   {#if pickedIds.length}
-    <button class="btn danger" disabled={busy} onclick={() => (confirm = true)}>選択した {pickedIds.length} 件を削除（{(pickedSize / 1024).toFixed(1)}GB）</button>
+    <button class="btn danger" disabled={busy} onclick={() => (confirm = true)}>選択した {pickedIds.length} 件を削除（{fmtMB(pickedSize)}）</button>
     <button class="btn ghost" disabled={busy} onclick={() => bulkProtect(true)}>選択した {pickedIds.length} 件を保護</button>
     <button class="btn ghost" disabled={busy} onclick={() => bulkProtect(false)}>選択した {pickedIds.length} 件の保護を解除</button>
   {/if}
@@ -87,6 +87,6 @@
 
 {#if confirm}
   <JobModal title="{pickedIds.length} 件を削除しますか？" confirmLabel="{pickedIds.length} 件を削除する"
-    lines={[group.name, `合計 ${(pickedSize / 1024).toFixed(1)}GB。保護中のものは選べません。レコーダーから消えます。元に戻せません。`]}
+    lines={[group.name, `合計 ${fmtMB(pickedSize)}。保護中のものは選べません。レコーダーから消えます。元に戻せません。`]}
     progress={busy ? progress : null} progressLabel="削除中" onconfirm={bulkDelete} oncancel={cancel} onclose={() => { if (!busy) confirm = false }} />
 {/if}
