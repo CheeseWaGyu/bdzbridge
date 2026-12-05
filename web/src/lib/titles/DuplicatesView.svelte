@@ -3,7 +3,7 @@
   // ticks rather than the suggestion and can never name a copy that is about to go.
   import { untrack } from 'svelte'
   import { toast } from '../../store.svelte.js'
-  import { api } from '../../api.js'
+  import { api, fmtMB } from '../../api.js'
   import { cancelJob, followJob, outcome, runBulk, runJob } from '../../jobs.svelte.js'
   import PickRow from './PickRow.svelte'
   import JobModal from './JobModal.svelte'
@@ -73,7 +73,7 @@
   {#each sets as s, i (i)}
     <div class="card">
       <div class="title">{s.title}</div>
-      <div class="muted">{s.items.length} 本 · 合計 {(s.size_mb / 1024).toFixed(1)}GB · {CONFIDENCE[s.confidence] ?? CONFIDENCE.low}</div>
+      <div class="muted">{s.items.length} 本 · 合計 {fmtMB(s.size_mb)} · {CONFIDENCE[s.confidence] ?? CONFIDENCE.low}</div>
       <div class="list" style="margin-top:8px">
         {#each s.items as t (t.id)}
           <PickRow title={t} checked={deleting(t)} onpick={(id, on) => (picked = { ...picked, [id]: on })} {onopen}
@@ -83,11 +83,11 @@
     </div>
   {/each}
   {#if emptied.length}<p class="error">{emptied.map((s) => `「${s.title}」`).join('')}はすべてにチェックが付いていて、1 本も残りません。残すもののチェックを外してください。</p>{/if}
-  {#if ids.length}<button class="btn danger" disabled={busy || emptied.length > 0} onclick={() => (confirm = true)}>選択した {ids.length} 件を削除（{(size / 1024).toFixed(1)}GB）</button>{/if}
+  {#if ids.length}<button class="btn danger" disabled={busy || emptied.length > 0} onclick={() => (confirm = true)}>選択した {ids.length} 件を削除（{fmtMB(size)}）</button>{/if}
 {/if}
 
 {#if confirm}
   <JobModal title="重複した {ids.length} 件を削除しますか？" confirmLabel="{ids.length} 件を削除する"
-    lines={[`合計 ${(size / 1024).toFixed(1)}GB。チェックの無いものは残ります。レコーダーから消えます。元に戻せません。`]}
+    lines={[`合計 ${fmtMB(size)}。チェックの無いものは残ります。レコーダーから消えます。元に戻せません。`]}
     progress={busy ? progress : null} progressLabel="削除中" onconfirm={remove} oncancel={cancel} onclose={() => { if (!busy) confirm = false }} />
 {/if}

@@ -598,6 +598,12 @@ class XsrsClient:
         info = ET.fromstring(_find_text(root, "RecordDestinationInfo") or "<RecordDestinationInfo/>")
         return {"total_bytes": int(info.get("totalCapacity", 0)), "free_bytes": int(info.get("availableCapacity", 0))}
 
+    async def internal_disk(self) -> Disk | None:
+        """The internal disk as X_GetMediaInfo describes it: its size in the recorder's MB, a million bytes each,
+        which comes to the size the recorder is sold as (4,000,000 MB on a 4 TB one). None for an answer that
+        describes no disk."""
+        return parse_disk(await self._pvr("X_GetMediaInfo", [("recordDestinationID", "HDD")]), "HDD")
+
     async def usb_disk(self) -> Disk | None:
         """The registered disk in the USB slot, or None. X_GetMediaInfo alone says this: the two destination calls
         answer for the internal disk whatever they are given. A disk with no registered time is no disk here."""

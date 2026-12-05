@@ -51,6 +51,8 @@ class RecorderClient:
         self.xsrs = XsrsClient(host, self.http, upnp_port)
         self.lock = asyncio.Lock()
         self.info: RecorderInfo | None = None
+        # The internal disk's size in bytes once read (services/usb.py internal_storage), 0 when it gave none.
+        self.internal_total_bytes: int | None = None
 
     async def close(self) -> None:
         await self.http.aclose()

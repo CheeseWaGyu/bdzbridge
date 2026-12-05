@@ -73,10 +73,33 @@ def test_the_server_starts_unconfigured_when_no_recorder_can_be_selected(tmp_pat
 def test_status_and_defaults(client):
     st = client.get("/api/v1/recorder", headers=H).json()
     assert st["model"] == "BDZ-TEST" and st["firmware"] == "35.003.1" and st["epg"]["td"]["channels"] == 2
-    assert st["storage"] == {"destination": "HDD", "total_bytes": 4_294_967_296_000, "free_bytes": 8_556_380_160}
+    # The size is X_GetMediaInfo's MB, not the DLNA answer's 4000 x 1024³ bytes for a 4 TB disk
+    assert st["storage"] == {"destination": "HDD", "total_bytes": 4_000_000_000_000, "free_bytes": 8_556_380_160}
     d = client.get("/api/v1/defaults", headers=H).json()
     assert d["genres"]["3"] == "ドラマ"
     assert d["quality"] == "LSR" and d["repeats"]["title"] == "番組名"
+
+def test_the_internal_disks_size_is_read_once_and_the_dlna_size_stands_in_without_it(client):
+    xs = client.bridge.recorder.xsrs
+    asked = []
+    real = xs.internal_disk
+
+    async def counted():
+        asked.append(1)
+        return await real()
+    xs.internal_disk = counted
+    for _ in range(2):
+        assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_000_000_000_000
+    assert len(asked) == 1  # a disk's size does not change
+
+    client.bridge.recorder.internal_total_bytes = None
+    xs.internal = RuntimeError("busy")  # a failed read: the DLNA size this time, and asked again next time
+    assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_294_967_296_000
+    assert client.bridge.recorder.internal_total_bytes is None
+    xs.internal = None  # a model that gives none keeps the DLNA size
+    assert client.get("/api/v1/recorder", headers=H).json()["storage"]["total_bytes"] == 4_294_967_296_000
+    assert client.bridge.recorder.internal_total_bytes == 0
+
 
 def test_unconfigured_mode(tmp_path, monkeypatch):
     from bdzbridge.recorder import discovery as disc

@@ -168,6 +168,14 @@ class FakeXsrs:
     async def record_destination_info(self, destination="HDD"):
         return {"total_bytes": 4_294_967_296_000, "free_bytes": 8_556_380_160}
 
+    async def internal_disk(self):
+        """The internal disk as a 4 TB recorder describes it, or what a test set (`internal`: a Disk, None, or an
+        exception to raise)."""
+        internal = getattr(self, "internal", xsrs.Disk("HDD", "", True, 8_556, 4_000_000, ""))
+        if isinstance(internal, Exception):
+            raise internal
+        return internal
+
     async def usb_disk(self):
         if error := getattr(self, "usb_error", None):
             raise error
