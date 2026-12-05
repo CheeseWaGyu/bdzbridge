@@ -15,7 +15,7 @@ android {
         applicationId = "jp.hiroaki.bdbridge"
         // The Swift SDK for Android's floor.
         minSdk = 28
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1"
         // The Swift side is built for arm64 alone for now (core/build.gradle).
