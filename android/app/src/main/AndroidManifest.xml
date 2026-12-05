@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- The recorder and the television are asked over the LAN. Plain HTTP needs no setting here: the requests go
          through Swift's URLSession, which the network security policy does not govern (docs/android-port-study.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -23,5 +24,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Compose brings androidx.emoji2, whose initializer asks a font provider on the device (Google Play
+             services') for a newer emoji font, which may fetch it from the network. The app asks nothing of any
+             service but the recorder and the television (docs/privacy.md), so the initializer is taken out of the
+             start-up list; the rest of the list stays. Text is drawn with the system's own emoji font. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>
