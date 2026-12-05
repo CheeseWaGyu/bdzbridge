@@ -157,7 +157,8 @@ this app.
 
 - swiftly with Swift 6.4.2, and the Swift SDK for Android 6.4.2 set up against NDK r30 (`docs/android-port-study.md`,
   「Android 向けのビルドとテストのやり方」).
-- The Android SDK with platform 34 and NDK 30.0.16248370, named by `ANDROID_HOME`.
+- The Android SDK with platform 36, build-tools 36.0.0 and NDK 30.0.16248370, named by `ANDROID_HOME`. The build uses
+  the Android Gradle plugin 8.13.0, Kotlin 2.3.0 and Gradle 8.14.3 (the wrapper), the helper's the same three.
 - JDK 17 or later as `JAVA_HOME`. With Homebrew's, name the JDK's own home
   (`/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`), not the `opt` folder: swift-java reads the
   version from the `release` file there.

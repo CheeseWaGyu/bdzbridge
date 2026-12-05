@@ -36,9 +36,8 @@ env:
   # The SHA-256 of the release certificate (CN=RecBridge Helper), as apksigner prints it. It is public: every
   # released APK carries the certificate. An APK signed with any other is refused below.
   HELPER_CERT_SHA256: f5f4f8f426d0ca4a968241c31f9aa677862cba5181ea2f3fb1753a3ea1a34cd4
-  # The build-tools the Android Gradle plugin of helper/build.gradle.kts builds with; its apksigner and aapt2
-  # check the APK.
-  BUILD_TOOLS: 34.0.0
+  # The build-tools helper/app/build.gradle.kts names (buildToolsVersion); its apksigner and aapt2 check the APK.
+  BUILD_TOOLS: 36.0.0
   APK_FOLDER: helper/app/build/outputs/apk/release
 
 jobs:
@@ -64,10 +63,10 @@ jobs:
           java-version: 17
 
       # The runner's image has both; this installs one only if a later image has dropped it.
-      - name: See that the SDK has platform 34 and the build-tools
+      - name: See that the SDK has platform 36 and the build-tools
         run: |
           missing=()
-          [ -d "$ANDROID_HOME/platforms/android-34" ] || missing+=("platforms;android-34")
+          [ -d "$ANDROID_HOME/platforms/android-36" ] || missing+=("platforms;android-36")
           [ -x "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" ] || missing+=("build-tools;$BUILD_TOOLS")
           if [ "${#missing[@]}" -gt 0 ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${missing[@]}"

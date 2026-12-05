@@ -73,7 +73,7 @@ Mac か Windows のパソコンが、テレビと同じネットワークにあ�
 
 ## ビルド
 
-JDK 17 と Android SDK（platform 34、build-tools 34）があれば `./gradlew assembleDebug` で `app/build/outputs/apk/debug/recbridge-helper-debug.apk`、`./gradlew assembleRelease` で `app/build/outputs/apk/release/recbridge-helper.apk` ができます。依存ライブラリはありません。
+JDK 17 と Android SDK（platform 36、build-tools 36.0.0）があれば `./gradlew assembleDebug` で `app/build/outputs/apk/debug/recbridge-helper-debug.apk`、`./gradlew assembleRelease` で `app/build/outputs/apk/release/recbridge-helper.apk` ができます。依存ライブラリはありません。
 
 release は、署名鍵の設定ファイルがあればそれで署名し、無ければ署名なしの APK になります。設定ファイルは、環境変数 `RECBRIDGE_HELPER_KEYS` で指定するか、`~/.config/recbridge-helper/key.properties` に置きます:
 

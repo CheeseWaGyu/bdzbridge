@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "jp.hiroaki.bdbridge"
-    compileSdk = 34
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
     // Named so that a release build strips the Swift libraries' symbols: about half of what they weigh.
     ndkVersion = "30.0.16248370"
 
@@ -38,7 +39,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {
