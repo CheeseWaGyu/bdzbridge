@@ -187,6 +187,17 @@ class MainActivity : Activity() {
             }
         }
         snapshots.tunerLastWrite?.let { lines.add("テレビが番組表を最後に書いたのは ${format.format(Date(it))}") }
+        // What the store gave against what was kept, for a report of channels with no programmes: none given is the
+        // store keeping them from the helper, some given and none kept is programmes not tied to the tuner's channels.
+        snapshots.storeRows?.let {
+            lines.add("番組表から読めた行: 局 ${it.channels}（うちチューナー ${it.tunerChannels}）、" +
+                "番組 ${it.programs}（うちチューナーの局 ${it.tunerPrograms}）")
+            // Which of the two it is, said only where the tuner's channels came and none of their programmes did.
+            if (it.tunerChannels > 0 && it.tunerPrograms == 0) {
+                lines.add(if (it.programs == 0) "番組の行が 1 つも返ってきません。テレビが番組をほかのアプリに見せていないようです"
+                    else "番組の行はありますが、チューナーの局に結び付きません")
+            }
+        }
         snapshots.lastBuildError?.let { lines.add("写しを作れませんでした: $it") }
         if (noSettingsScreen) lines.add("この設定画面はこのテレビにありません")
         status.text = lines.filter { it.isNotEmpty() }.joinToString("\n")

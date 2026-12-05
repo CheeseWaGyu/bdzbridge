@@ -73,6 +73,7 @@ class Api(private val context: Context) {
             .put("lastBuildMs", snapshots.lastBuildMs ?: JSONObject.NULL)
             .put("lastBuildError", snapshots.lastBuildError ?: JSONObject.NULL)
             .put("tunerLastWrite", snapshots.tunerLastWrite ?: JSONObject.NULL)
+            .put("storeRows", snapshots.storeRows?.toJson() ?: JSONObject.NULL)
             .put("freeSpace", context.filesDir.usableSpace)
             .put("types", types)
         return Response.json(200, o)
