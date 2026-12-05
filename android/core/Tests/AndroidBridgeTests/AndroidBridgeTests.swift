@@ -1533,9 +1533,34 @@ extension AndroidBridgeTests {
 
         seal.set(FailingSealer())
         token.save("another")
-        XCTAssertNil(KeptTVHelperToken(folder: kept, seal: seal).load())
         XCTAssertEqual(try String(contentsOf: token.file, encoding: .utf8), "token-kept",
-                       "a seal that failed wrote over the file")
+                       "a seal that failed wrote over the token's file")
+        let before = try Data(contentsOf: credentials.file)
+        credentials.save(registration)
+        XCTAssertEqual(try Data(contentsOf: credentials.file), before, "a seal that failed wrote over the registration")
+    }
+
+    /// A file read again as it was opens without asking the sealer again; one written over is opened anew, and so is
+    /// everything once another sealer is handed over.
+    func testAFileReadAgainAsItWasAsksTheSealerNothing() throws {
+        let kept = folder.appendingPathComponent("kept")
+        let counting = CountingSealer()
+        let seal = KeptSeal()
+        seal.set(counting)
+        let token = KeptTVHelperToken(folder: kept, seal: seal)
+        token.save("first")
+        XCTAssertEqual(token.load(), "first")
+        XCTAssertEqual(token.load(), "first")
+        XCTAssertEqual(counting.opens, 0, "what was just sealed was opened again")
+
+        try Data(MarkedSealer().seal("second")!.utf8).write(to: token.file)
+        XCTAssertEqual(token.load(), "second", "a file written over read as it was before")
+        XCTAssertEqual(token.load(), "second")
+        XCTAssertEqual(counting.opens, 1)
+
+        seal.set(counting)
+        XCTAssertEqual(token.load(), "second")
+        XCTAssertEqual(counting.opens, 2, "what was opened stayed through another sealer")
     }
 
     /// A station hidden, moved and put back, as the guide then shows them; kept in the cache, so that the list read
@@ -1772,6 +1797,16 @@ private struct MarkedSealer: KeptSealer {
     func seal(_ text: String) -> String? { "sealed:" + String(text.reversed()) }
     func open(_ sealed: String) -> String? {
         sealed.hasPrefix("sealed:") ? String(sealed.dropFirst("sealed:".count).reversed()) : nil
+    }
+}
+
+/// The marking sealer, counting what it is asked to open.
+private final class CountingSealer: KeptSealer, @unchecked Sendable {
+    private(set) var opens = 0
+    func seal(_ text: String) -> String? { MarkedSealer().seal(text) }
+    func open(_ sealed: String) -> String? {
+        opens += 1
+        return MarkedSealer().open(sealed)
     }
 }
 

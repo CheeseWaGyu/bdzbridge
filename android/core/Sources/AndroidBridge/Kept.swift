@@ -17,6 +17,10 @@ import RecorderKit
 
 /// Seals and opens the text of a kept file, with a key the device keeps: Kotlin's, over the Android Keystore
 /// (`KeystoreSealer` in Kept.kt). Each answers nil when it cannot.
+///
+/// The texts cross JNI as Java's modified UTF-8, in which a character outside the Basic Multilingual Plane or a NUL
+/// does not come back as it went: what is put through here is ASCII (a registration's JSON, a Base64 token, and the
+/// Base64 of what is sealed).
 public protocol KeptSealer {
     /// `text` sealed, as text to write to a file.
     func seal(_ text: String) -> String?
@@ -26,24 +30,48 @@ public protocol KeptSealer {
 
 /// The sealer the kept files go through, which Kotlin hands over before the model or the overnight run is first made
 /// (`RecBridgeApp.sealsKeptFiles`): one for the process, as the key is one for the device.
+///
+/// What a file opened to is kept beside what was on file, so that a file read again as it was -- the registration is
+/// read at every request to the television, and the token at every one to the helper -- asks the Keystore nothing.
+/// The file is read each time all the same: what is on file now is what counts. What the process holds of it is no
+/// more than the model holds once it has read it.
 final class KeptSeal: @unchecked Sendable {
     static let shared = KeptSeal()
 
     private let lock = NSLock()
     private var sealer: (any KeptSealer)?
+    /// What was on file, and what it was sealed from: the two files' last, and room for one written over.
+    private var opened: [Data: Data] = [:]
 
-    func set(_ sealer: any KeptSealer) { lock.withLock { self.sealer = sealer } }
+    func set(_ sealer: any KeptSealer) {
+        lock.withLock {
+            self.sealer = sealer
+            opened = [:]
+        }
+    }
 
     /// `data` sealed, or nil with no sealer or a seal that fails.
     func seal(_ data: Data) -> Data? {
-        guard let sealer = lock.withLock({ sealer }), let text = String(data: data, encoding: .utf8) else { return nil }
-        return sealer.seal(text).map { Data($0.utf8) }
+        guard let sealer = lock.withLock({ sealer }), let text = String(data: data, encoding: .utf8),
+              let sealed = sealer.seal(text).map({ Data($0.utf8) }) else { return nil }
+        remember(sealed, opensTo: data)
+        return sealed
     }
 
     /// What `data` was sealed from, or nil with no sealer or nothing it opens.
     func open(_ data: Data) -> Data? {
-        guard let sealer = lock.withLock({ sealer }), let text = String(data: data, encoding: .utf8) else { return nil }
-        return sealer.open(text).map { Data($0.utf8) }
+        if let known = lock.withLock({ opened[data] }) { return known }
+        guard let sealer = lock.withLock({ sealer }), let text = String(data: data, encoding: .utf8),
+              let plain = sealer.open(text).map({ Data($0.utf8) }) else { return nil }
+        remember(data, opensTo: plain)
+        return plain
+    }
+
+    private func remember(_ sealed: Data, opensTo plain: Data) {
+        lock.withLock {
+            if opened.count >= 4 { opened = [:] }
+            opened[sealed] = plain
+        }
     }
 }
 
