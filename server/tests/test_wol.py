@@ -47,9 +47,73 @@ def test_the_example_mac_in_windows_help_is_nobodys():
     assert wol.mac_in_neighbour_table(text, HOST) is None
 
 
-def test_a_host_that_is_only_a_prefix_does_not_match():
+def test_a_host_that_is_only_a_part_of_an_address_does_not_match():
     assert wol.mac_in_neighbour_table(f"{HOST}3 dev eth0 lladdr {WIFI} REACHABLE", HOST) is None
-    assert wol.mac_in_neighbour_table(f"192.0.2.{16} dev eth0 lladdr {WIFI} REACHABLE", HOST) is None
+    assert wol.mac_in_neighbour_table(f"1{HOST} dev eth0 lladdr {WIFI} REACHABLE", HOST) is None
+
+
+class _Process:
+    def __init__(self, out: bytes):
+        self.out = out
+
+    async def communicate(self):
+        return self.out, b""
+
+
+@pytest.mark.parametrize("os_name, first", [("nt", ["arp", "-a", HOST]), ("posix", ["/usr/sbin/arp", "-n", HOST])])
+async def test_the_table_is_read_with_the_os_s_own_command(monkeypatch, os_name, first):
+    asked = []
+
+    async def run(*argv, **_):
+        asked.append(list(argv))
+        return _Process(f"  {HOST}          f8-4e-17-00-00-00     dynamic\n".encode())
+
+    monkeypatch.setattr(wol.os, "name", os_name)
+    monkeypatch.setattr(wol.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(wol.asyncio, "create_subprocess_exec", run)
+    assert await wol.mac_for(HOST) == WIRED
+    assert asked[0] == first
+
+
+async def test_a_host_given_by_name_is_looked_up_in_the_table_by_its_address(monkeypatch):
+    asked = []
+
+    async def run(*argv, **_):
+        asked.append(list(argv))
+        return _Process(f"? ({HOST}) at {WIFI} on en0 ifscope [ethernet]\n".encode())
+
+    monkeypatch.setattr(wol.os, "name", "posix")
+    monkeypatch.setattr(wol.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(wol.asyncio, "create_subprocess_exec", run)
+    monkeypatch.setattr(wol.socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", (HOST, 0))])
+    assert await wol.mac_for("recorder.local") == WIFI
+    assert asked[0][-1] == HOST
+
+
+def test_a_send_that_fails_does_not_stop_the_rest(monkeypatch):
+    tried = []
+
+    class Socket:
+        def __init__(self, *a):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def setsockopt(self, *a):
+            pass
+
+        def sendto(self, packet, address):
+            tried.append(address[0])
+            if address[0] == HOST:
+                raise OSError(64, "Host is down")
+
+    monkeypatch.setattr(wol.socket, "socket", Socket)
+    assert wol.send_magic(WIFI, ("255.255.255.255", HOST, "192.0.2.255")) == 4
+    assert tried == ["255.255.255.255", "255.255.255.255", HOST, HOST, "192.0.2.255", "192.0.2.255"]
 
 
 def test_a_broadcast_or_empty_entry_is_not_a_mac():

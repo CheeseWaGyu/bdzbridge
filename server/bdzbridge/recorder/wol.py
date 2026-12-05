@@ -6,11 +6,15 @@ ARP/neighbour table is the fallback, so nothing needs configuring; BDZBRIDGE_REC
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import logging
 import os
 import re
 import shutil
 import socket
 from collections.abc import Sequence
+
+log = logging.getLogger("bdzbridge.wol")
 
 _MAC = re.compile(r"\b([0-9a-f]{1,2})[:-]([0-9a-f]{1,2})[:-]([0-9a-f]{1,2})[:-]([0-9a-f]{1,2})[:-]([0-9a-f]{1,2})[:-]([0-9a-f]{1,2})\b", re.IGNORECASE)
 
@@ -36,7 +40,11 @@ def mac_in_neighbour_table(text: str, host: str) -> str | None:
 
 
 async def mac_for(host: str) -> str | None:
-    """The MAC the OS currently has for `host` (`arp -n` on macOS, `ip neigh` on Linux, `arp -a` on Windows), or None."""
+    """The MAC the OS currently has for `host` (`arp -n` on macOS, `ip neigh` on Linux, `arp -a` on Windows), or None.
+    A host given by name is looked up first: the tables are by address."""
+    host = await _address_of(host)
+    if host is None:
+        return None
     if os.name == "nt":  # Windows' arp has no -n and answers a flag it does not know with its help
         commands = [["arp", "-a", host]]
     else:
@@ -54,6 +62,20 @@ async def mac_for(host: str) -> str | None:
     return None
 
 
+async def _address_of(host: str) -> str | None:
+    """`host` as the IPv4 address the neighbour table lists it by, or None when a name does not resolve."""
+    try:
+        ipaddress.IPv4Address(host)
+        return host
+    except ValueError:
+        pass
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(host, None, family=socket.AF_INET)
+    except OSError:
+        return None
+    return found[0][4][0] if found else None
+
+
 def magic_packet(mac: str) -> bytes:
     raw = bytes.fromhex(mac.replace(":", "").replace("-", ""))
     if len(raw) != 6:
@@ -61,13 +83,22 @@ def magic_packet(mac: str) -> bytes:
     return b"\xff" * 6 + raw * 16
 
 
-def send_magic(mac: str, broadcasts: tuple[str, ...] = ("255.255.255.255",), ports: tuple[int, ...] = (9, 7)) -> None:
+def send_magic(mac: str, broadcasts: tuple[str, ...] = ("255.255.255.255",), ports: tuple[int, ...] = (9, 7)) -> int:
+    """Sends the packet for `mac` to every address and port, and says how many sends the system took. One that fails
+    does not stop the rest: the one to the host itself can be refused ("Host is down" on macOS, once the host has
+    left the ARP table), and the broadcasts are what wakes a recorder then."""
     pkt = magic_packet(mac)
+    sent = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         for addr in broadcasts:
             for port in ports:
-                s.sendto(pkt, (addr, port))
+                try:
+                    s.sendto(pkt, (addr, port))
+                    sent += 1
+                except OSError as e:
+                    log.debug("magic packet to %s:%s not sent: %s", addr, port, e)
+    return sent
 
 
 async def port_open(host: str, port: int, timeout: float = 2.0) -> bool:
