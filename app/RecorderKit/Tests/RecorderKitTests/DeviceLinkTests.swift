@@ -141,7 +141,7 @@ final class DeviceLinkTests: XCTestCase {
     }
 
     /// An attach hands the host the wireless MAC the recorder reports beside the other, as it came, for the host to
-    /// keep or, when it is none, to take away.
+    /// keep or, when it is none, to leave the one kept.
     func testAnAttachHandsTheHostTheWirelessMACTheRecorderReports() async {
         for reported in ["f8:4e:17:00:00:02", ""] {
             let world = LinkWorld()
@@ -366,6 +366,45 @@ final class DeviceLinkTests: XCTestCase {
         world.problem = "left by the request before"
         await link.connect()
         XCTAssertEqual(world.problem, Self.noAnswer)
+    }
+
+    /// The wireless MAC alone is enough to wake by, as it is to send the first packet by: a recorder on Wi-Fi whose
+    /// wired MAC was never kept is woken and waited for, not left silent after one ask. It is not looked for at
+    /// another address, which goes by the wired MAC its UDN ends with.
+    func testARecorderKnownByItsWirelessMACAloneIsWoken() async {
+        let world = LinkWorld()
+        place(silent: true, in: world)
+        world.near = [Self.moved]
+        world.found = foundAt(Self.moved)
+        let wireless = "f8:4e:17:00:00:02"
+        let link = makeLink(wirelessMac: wireless, world)
+
+        await link.connect()
+
+        XCTAssertEqual(world.count("packet"), 2, "the waking sent no packet of its own")
+        XCTAssertEqual(world.count("packet \(wireless) for \(Stub.host)"), 2)
+        XCTAssertTrue(world.begun.contains("レコーダーを起動しています（0 秒）"), "the recorder was not waited for")
+        XCTAssertGreaterThan(world.count("ask description.xml"), 1, "not asked again after the packet")
+        XCTAssertEqual(world.count("search"), 0, "looked for by a MAC it has not got")
+        XCTAssertTrue(link.session.gaveUp)
+        XCTAssertEqual(world.problem, Self.noAnswer)
+    }
+
+    /// The packet the waking sends again, after the attempt's own, goes to both MACs as the first did, the one kept
+    /// first, and after the first ask.
+    func testThePacketTheWakingSendsAgainGoesToBothMACs() async {
+        let world = LinkWorld()
+        place(silent: true, in: world)
+        let wireless = "f8:4e:17:00:00:02"
+        let link = makeLink(mac: Self.mac, wirelessMac: wireless, world)
+
+        await link.connect()
+
+        let both = ["packet \(Self.mac) for \(Stub.host)", "packet \(wireless) for \(Stub.host)"]
+        let ask = "ask description.xml at \(Stub.host)"
+        XCTAssertEqual(Array(world.onTheNetwork.prefix(5)), both + [ask] + both)
+        XCTAssertEqual(world.count("packet"), 4)
+        XCTAssertTrue(link.session.gaveUp)
     }
 
     /// A recorder silent where it was, and not woken there, is looked for once on the subnet by the MAC its UDN

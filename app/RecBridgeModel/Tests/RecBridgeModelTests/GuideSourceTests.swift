@@ -1030,14 +1030,17 @@ final class GuideSourceTests: XCTestCase {
     }
 
     /// What the overnight run is handed in that home, with notifications that post nowhere unless a test hands
-    /// its own. The recorder's MAC is taken out of the defaults first, so that the run, which sends its packet
-    /// itself, has none to send.
+    /// its own. Its packet goes nowhere: the way of sending one sends none and says none went
+    /// (`NoScreenSurroundings.sendPacket`), so that a MAC kept, wired or wireless, neither reaches the network this is
+    /// run on nor has the run wait for the recorder to come up.
     private func noScreen(_ home: Home, notifications: Notifications = Notifications()) -> NoScreenSurroundings {
-        home.bench.defaults.removeObject(forKey: DefaultsKey.recorderMac)
         let folder = home.bench.folder, recorder = home.recorder, way = home.way
-        return NoScreenSurroundings(defaults: home.bench.defaults, folder: { folder }, transport: { _ in recorder },
-                                    tvTransport: { _ in way }, tvCredentials: home.credentials,
-                                    tvHelperTokens: home.tokens, notifications: notifications)
+        var surroundings = NoScreenSurroundings(defaults: home.bench.defaults, folder: { folder },
+                                                transport: { _ in recorder }, tvTransport: { _ in way },
+                                                tvCredentials: home.credentials, tvHelperTokens: home.tokens,
+                                                notifications: notifications)
+        surroundings.sendPacket = { _, _ in false }
+        return surroundings
     }
 
     /// The overnight run in a home whose guide the television gives, its cache holding nothing of the television's:

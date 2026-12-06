@@ -20,7 +20,10 @@ extension AppModel {
         demo = true
         await openStore()
         host = DemoRecorder.host
-        remember(mac: DemoRecorder.mac)
+        // The invented recorder's MAC, and no wireless one, which it has none of, as at a launch in the demo: in
+        // the session alone, the demo being on (`RecorderHost.remember(mac:)`).
+        recorderHost.remember(mac: DemoRecorder.mac)
+        recorderHost.forgetWirelessMAC()
         await connect()
     }
 
@@ -35,9 +38,14 @@ extension AppModel {
         if !host.isEmpty { await connect() }
     }
 
-    /// Turns the demo off, deletes its guide and puts back the MAC from before it, and hands back the address
+    /// Turns the demo off, deletes its guide and puts back the MACs from before it, and hands back the address
     /// from before it for the caller to go back to or not: leaving the demo does, choosing a recorder from
     /// inside it does not (see `adopt`). The demo's own MAC is nobody's, so it goes either way.
+    ///
+    /// The wired MAC comes back from what the demo was turned on with (`DemoData.turnOff`) rather than from the
+    /// defaults, where an earlier version wrote the demo's own, and is written down again; with none from before,
+    /// the wired MAC is forgotten alone. The wireless MAC, which the demo leaves in the defaults, is taken up from
+    /// there either way: a recorder may be known by it alone (`RecorderHost.takeUpTheMACsKept`).
     ///
     /// The demo's television goes first, whole: its link, which would otherwise stand where the real one's is
     /// made below, then the television, what it was registered with and a registration of it under way. What
@@ -52,7 +60,7 @@ extension AppModel {
         demo = false
         demoRecorder = nil
         if let folder = try? surroundings.folder() { Storage.removeDemoGuide(in: folder) }
-        if let mac = before.mac { remember(mac: mac) } else { forgetMac() }
+        recorderHost.takeUpTheMACsKept(wired: before.mac)
         // The real television, when one is saved, comes back with the real recorder.
         makeTVLink()
         if let tv { Task { await tv.connect() } }
@@ -73,10 +81,10 @@ extension AppModel {
     ///
     /// In the demo this is the way out of it as well: the demo ends, its guide with it, and the recorder from
     /// before it is not put back, since the reader has just said which one they want. (Left on, the choice
-    /// went to the invented recorder, and was lost when the demo ended.) The MAC from before does come back,
-    /// until the new recorder's own replaces it. Not for the invented recorder itself, which the demo's search
-    /// finds: chosen, the demo goes on and it is connected to as 再接続 does. Ended, the app would be left
-    /// pointing at an invented address through the real transport.
+    /// went to the invented recorder, and was lost when the demo ended.) The MACs from before do come back,
+    /// until a recorder recognised as another answers (`RecorderDriver.settle`). Not for the invented recorder
+    /// itself, which the demo's search finds: chosen, the demo goes on and it is connected to as 再接続 does.
+    /// Ended, the app would be left pointing at an invented address through the real transport.
     ///
     /// Outside the demo, any address other than the one in use is another recorder for all the app can tell
     /// before something answers there, and the last one is let go of at the choice (`forgetTheRecorder`): its

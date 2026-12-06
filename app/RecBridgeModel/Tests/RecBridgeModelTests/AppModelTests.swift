@@ -70,6 +70,68 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.mac, DemoRecorder.mac)
     }
 
+    /// The recorder's network settings as one answers them, with `wireless` beside its wired MAC, the one its UDN
+    /// ends with (`NamedRecorder.udn(1)`).
+    private static func networkSettings(wireless: String) -> NamedRecorder.Answer {
+        .result("<network><macAddress>F8-4E-17-00-00-01</macAddress><wirelessMacAddress>\(wireless)"
+                + "</wirelessMacAddress><ipAddress>\(Bench.host)</ipAddress><useDhcp>1</useDhcp></network>")
+    }
+
+    /// A connect writes down both the MACs the recorder reports, as it reports them, for the next launch and the
+    /// runs with no screen to wake it at, and the session wakes it at both.
+    func testAConnectWritesDownBothTheMACsTheRecorderReports() async throws {
+        let bench = try aBench()
+        try await bench.cacheAGuide()
+        let recorder = NamedRecorder(1)
+        await recorder.answer("X_GetPrivateIp", with: Self.networkSettings(wireless: "F8-4E-17-00-00-0A"))
+        let model = bench.model(recorders: [Bench.host: recorder])
+
+        await model.start()
+        try await untilConnected(model)
+
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderMac), WhichRecorderTests.firstsMAC)
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), "f8:4e:17:00:00:0a")
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderMacHost), Bench.host)
+        XCTAssertEqual(model.session.macsToWake, [WhichRecorderTests.firstsMAC, "f8:4e:17:00:00:0a"])
+    }
+
+    /// The same recorder answering its network settings with no wireless MAC -- none, the all-zero one, or a
+    /// refusal -- leaves the one kept where it is, in the session and for the runs with no screen: a recorder can
+    /// answer none for a while, and the one kept is its own, another recorder's having gone as it answered. Another
+    /// wireless MAC reported takes its place.
+    func testAReconnectWithNoWirelessMACKeepsTheOneKept() async throws {
+        let bench = try aBench()
+        try await bench.cacheAGuide()
+        let recorder = NamedRecorder(1)
+        let wireless = "f8:4e:17:00:00:0a"
+        await recorder.answer("X_GetPrivateIp", with: Self.networkSettings(wireless: wireless))
+        let model = bench.model(recorders: [Bench.host: recorder])
+        await model.start()
+        try await untilConnected(model)
+        XCTAssertEqual(model.session.wirelessMac, wireless, "set up wrong")
+
+        let nones: [(String, NamedRecorder.Answer)] = [
+            ("none", Self.networkSettings(wireless: "")),
+            ("all-zero", Self.networkSettings(wireless: "00:00:00:00:00:00")),
+            ("a refusal", .status(500)),
+        ]
+        for (none, answer) in nones {
+            await recorder.answer("X_GetPrivateIp", with: answer)
+            let asked = await recorder.asked("X_GetPrivateIp")
+            await reconnect(model)
+            expectEqual(await recorder.asked("X_GetPrivateIp"), asked + 1, "not asked: \(none)")
+            XCTAssertEqual(model.session.wirelessMac, wireless, "an answer of \(none) took the MAC kept")
+            XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), wireless,
+                           "an answer of \(none) took the MAC the runs with no screen read")
+        }
+
+        await recorder.answer("X_GetPrivateIp", with: Self.networkSettings(wireless: "F8:4E:17:00:00:0B"))
+        await reconnect(model)
+        XCTAssertEqual(model.session.wirelessMac, "f8:4e:17:00:00:0b", "another wireless MAC was not kept")
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), "f8:4e:17:00:00:0b")
+        XCTAssertEqual(model.session.macsToWake, [WhichRecorderTests.firstsMAC, "f8:4e:17:00:00:0b"])
+    }
+
     /// Work overlaps -- a tab loading its list while another is still loading, 再接続 in the middle of both --
     /// and the recorder answers first come, first served. When each piece of work saved the line it found and
     /// put it back when it finished, the first to finish put back a line from before the second began, and the

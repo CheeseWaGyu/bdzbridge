@@ -135,11 +135,14 @@ public protocol RecorderLinkHost: LinkHost {
     var macReadAt: String? { get }
     /// The MAC kept was read from the device now at `host`.
     func macWasReadAt(_ host: String)
-    /// The wireless MAC the recorder reported at an attach, kept for waking it as well, or none when it reported
-    /// none (`SessionState.remember(wirelessMac:)`).
+    /// The wireless MAC the recorder reported at an attach, kept for waking it as well in the place of the one
+    /// kept. An answer of none leaves the one kept (`SessionState.remember(wirelessMac:)`).
     func keepWirelessMAC(_ text: String)
     /// Forgets the MACs kept for waking the recorder, the wireless one with the other.
     func forgetMac()
+    /// Forgets the wireless MAC kept for waking the recorder, and leaves the other: another recorder has answered,
+    /// whose wired MAC may be the one kept -- one the reader typed for it -- or none is kept at all.
+    func forgetWirelessMAC()
     /// Whether the recorder an attach has taken up gives a guide, as it said of itself
     /// (`RecorderDescription.epgCapable`), told at every such attach, either way: kept for what decides which
     /// device the home's guide is fetched from, before a connect and in a run with no screen.
