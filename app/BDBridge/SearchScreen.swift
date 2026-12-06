@@ -76,6 +76,8 @@ struct SearchScreen: View {
                     results
                 }
             }
+            // On the results' side of the column, whatever the screen shows.
+            .remoteButton()
             // On a regular width a result opens beside the results, under the bar, rather than over them: in the
             // one column, whichever kind it is.
             .inspectorColumn(row, inColumn: inColumn) { opened in

@@ -18,6 +18,9 @@ struct GuideGridView: View {
     /// The programme open in the column beside the grid, ringed so that the eye finds it again. Nil with none
     /// open, and under a sheet, which covers the grid.
     let opened: GuideProgramRow.ID?
+    /// Whether the remote's button is in the corner the zoom buttons sit in (`remoteButton`), which moves them to
+    /// its left.
+    let besideTheRemote: Bool
     let onSelect: (GuideProgramRow) -> Void
 
     @AppStorage(DefaultsKey.gridPointsPerMinute) private var pointsPerMinute = GuideGridScale.standard
@@ -43,7 +46,7 @@ struct GuideGridView: View {
     init(channels: [Channel], programs: [GuideProgramRow], day: Date, nowRequests: Int,
          reservationFor: @escaping (GuideProgramRow) -> Reservation?,
          pendingFor: @escaping (GuideProgramRow) -> PendingReservation?,
-         opened: GuideProgramRow.ID?,
+         opened: GuideProgramRow.ID?, besideTheRemote: Bool = false,
          onSelect: @escaping (GuideProgramRow) -> Void) {
         let gridDay = GuideGridDay(channels: channels, programs: programs, day: day)
         self.day = gridDay
@@ -57,6 +60,7 @@ struct GuideGridView: View {
         self.reservationFor = reservationFor
         self.pendingFor = pendingFor
         self.opened = opened
+        self.besideTheRemote = besideTheRemote
         self.onSelect = onSelect
     }
 
@@ -269,12 +273,19 @@ struct GuideGridView: View {
             .frame(width: Self.gutter, height: header)
     }
 
+    /// The zoom buttons' diameter, and the gap between the two.
+    private static let zoomSize = 36.0
+    private static let zoomGap = 8.0
+
+    /// In the lower right corner. While the remote's button is there they stand to its left, centred on its height,
+    /// as far from it as from each other: the remote's button is in the same place on every screen.
     private var zoomButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.zoomGap) {
             zoomButton("minus", factor: 1 / GuideGridScale.step, enabled: GuideGridScale.canShrink(pointsPerMinute))
             zoomButton("plus", factor: GuideGridScale.step, enabled: GuideGridScale.canGrow(pointsPerMinute))
         }
-        .padding(12)
+        .padding(.trailing, besideTheRemote ? RemoteButton.margin + RemoteButton.size + Self.zoomGap : 12)
+        .padding(.bottom, besideTheRemote ? RemoteButton.margin + (RemoteButton.size - Self.zoomSize) / 2 : 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
@@ -286,8 +297,8 @@ struct GuideGridView: View {
             // Drawn at 36 and tapped at 44, which is where the two areas meet in the gap between them.
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .frame(width: 36, height: 36)
-                .background(.regularMaterial, in: Circle())
+                .frame(width: Self.zoomSize, height: Self.zoomSize)
+                .floatingCircle()
                 .hitArea(growingBy: 4)
         }
         .disabled(!enabled)

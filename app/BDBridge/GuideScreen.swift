@@ -42,12 +42,15 @@ struct GuideScreen: View {
                     GuideGridView(channels: model.channels, programs: model.programs, day: model.day,
                                   nowRequests: model.nowRequests,
                                   reservationFor: { model.reservation(for: $0) },
-                                  pendingFor: { model.pending(for: $0) }, opened: marked) { open($0) }
+                                  pendingFor: { model.pending(for: $0) }, opened: marked,
+                                  besideTheRemote: model.offersRemote) { open($0) }
                     .frame(maxHeight: .infinity)
                 case .programmes:
                     list
                 }
             }
+            // On the guide's side of the column, in its lower right corner, the grid's or the list's.
+            .remoteButton()
             // On a regular width a programme opens beside the guide, under the bar, rather than over it.
             .inspectorColumn(row, inColumn: inColumn) { ProgramColumn(sheet: $0, close: row.close) }
             .recorderActivity()

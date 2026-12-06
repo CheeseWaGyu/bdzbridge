@@ -100,6 +100,7 @@ struct DuplicatesView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity)
                 .background(.regularMaterial)
+                .liftsTheRemoteButton()
             }
         }
     }

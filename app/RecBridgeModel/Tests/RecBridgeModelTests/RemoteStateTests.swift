@@ -466,6 +466,44 @@ final class RemoteStateTests: XCTestCase {
         expectEqual(await recorder.keys.filter { $0 == "POWER" }.count, 1, "the power key was sent to it in standby")
     }
 
+    /// While a press of the sheet's own is out to the recorder -- one waiting for the recorder to wake, or behind
+    /// its other work -- the sheet says the recorder's line, as the screens say it. Not the line of the app's other
+    /// work with nothing of the sheet's out, nor once the press has come back; not while the remote is turned to the
+    /// television, nor for a press out to the television.
+    func testTheRecordersLineIsSaidWhileAPressOfTheSheetsOwnIsOutToIt() async throws {
+        let recorder = KeyedRecorder(), television = KeyedTelevision()
+        addTeardownBlock {
+            await recorder.letGo()
+            await television.letGo()
+        }
+        let model = try await connected(recorder, television)
+        let remote = RemoteState(model: model)
+        await remote.opened()
+
+        let line = beginARecorderLine("録画一覧を取得中", on: model)
+        XCTAssertNil(remote.progress, "the line of other work was said with nothing of the sheet's out")
+
+        await recorder.hold(Self.key)
+        try press("home", on: remote)
+        try await until("the key never reached the recorder") { await recorder.holding == 1 }
+        XCTAssertEqual(remote.progress, "録画一覧を取得中")
+        remote.choose(.tv)
+        XCTAssertNil(remote.progress, "the recorder's line was said on the television's remote")
+        remote.choose(.recorder)
+        XCTAssertEqual(remote.progress, "録画一覧を取得中", "the press still out was not waited on")
+        await recorder.letGo()
+        try await until("the key never came back") { await recorder.keys == ["HOME"] && remote.progress == nil }
+        XCTAssertNotNil(model.recorderBusy, "the line of other work went with the key")
+
+        remote.choose(.tv)
+        await television.hold("getPowerStatus")
+        try press("volumeUp", on: remote)
+        try await until("the key's power read never reached the television") { await television.holding >= 1 }
+        XCTAssertNil(remote.progress, "the recorder's line was said for a press out to the television")
+        await television.letGo()
+        endARecorderLine(line, on: model)
+    }
+
     /// What a television's keys come to: in standby, a key is not sent and what waited behind it is dropped, which
     /// the note says; the power key goes, its power is read again a moment later and found on; a key then goes; one
     /// met by silence is said as an instruction's.

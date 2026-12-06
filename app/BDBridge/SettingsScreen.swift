@@ -193,6 +193,8 @@ struct SettingsScreen: View {
                     Section { Text(problem.asABody).foregroundStyle(.red).font(.callout) }
                 }
             }
+            // On the form, so that the pages pushed from it are without it.
+            .remoteButton()
             .navigationTitle(SettingsWords.title)
             .onAppear { recorder.appeared() }
             .onChange(of: model.host) { recorder.hostMoved() }
