@@ -7,9 +7,10 @@ import XCTest
 /// the rows the household had, as they were and no others; a ledger with nothing left open; each request sent
 /// once; and nothing said that names a programme, a station or a row. Then what a check does when something
 /// goes wrong on the way, which no sitting can be made to show, and what the sitting is given before it
-/// begins: its leave to write, its viewing reservation, where its files may be kept. The check for a
-/// television in standby is rehearsed by itself, on an invented television that is in standby: it is no part
-/// of a sitting held with the television on, and does not run there.
+/// begins: its leave to write, its viewing reservation, where its files may be kept; and the leave a key of
+/// the remote that lights or darkens the panel wants before a check presses it. The check for a television in
+/// standby is rehearsed by itself, on an invented television that is in standby: it is no part of a sitting
+/// held with the television on, and does not run there.
 ///
 /// The household's rows are put beside the slots the checks use and on the programmes they reserve, so that a
 /// check that took a slot too near one, or deleted by its programme, would be caught here and not on
@@ -1819,6 +1820,21 @@ final class TVSittingTests: XCTestCase {
         for leave in others {
             XCTAssertFalse(TVSitting.mayWrite(leave, running: test), leave ?? "none")
         }
+    }
+
+    /// A key that lights the panel, darkens it or sets it to go dark wants leave for the power before a check
+    /// presses it: by its name, in any case, and by a code it shares with such a key in the list the television
+    /// gave, as `Sleep` shares `PowerOff`'s. The others want none, a key that shares its code with another that
+    /// is no such key among them.
+    func testAKeyThatLightsOrDarkensThePanelWantsLeaveForThePower() {
+        let listed = [("TvPower", "p1"), ("WakeUp", "p2"), ("PowerOff", "p3"), ("Sleep", "p3"), ("SleepTimer", "p4"),
+                      ("PicOff", "p5"), ("PictureOff", "p5"), ("tvpower", "p6"), ("Kept", "p1"), ("VolumeUp", "v1"),
+                      ("Num12", "n1"), ("Enter", "n1"), ("Display", "d1")].map { TVRemoteKey(name: $0.0, code: $0.1) }
+        let wanting = listed.filter { RemoteKeyLeave.touchesThePower($0, among: listed) }.map(\.name)
+        XCTAssertEqual(wanting, ["TvPower", "WakeUp", "PowerOff", "Sleep", "SleepTimer", "PicOff", "PictureOff",
+                                 "tvpower", "Kept"])
+        XCTAssertFalse(RemoteKeyLeave.touchesThePower(TVRemoteKey(name: "Mute", code: "p1"), among: []),
+                       "a code is held against the list the television gave, not against one known here")
     }
 
     /// A file of the sitting is kept at an absolute path where git would not pick it up: outside the working
