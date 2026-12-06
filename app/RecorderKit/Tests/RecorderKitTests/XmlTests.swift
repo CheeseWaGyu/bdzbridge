@@ -82,9 +82,14 @@ final class WakeOnLanTests: XCTestCase {
         XCTAssertEqual(addresses, ["192.0.2.255", "255.255.255.255", "192.0.2.63"])
     }
 
-    func testARecorderOnAWiderSubnetIsBroadcastToByTheRealMask() {
-        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [wifi("192.0.2.200", "255.255.254.0")])
-        XCTAssertEqual(addresses, ["192.0.3.255", "255.255.255.255", "192.0.2.63"], "not the /24 guess")
+    /// A subnet that is not a /24 -- a narrower one here, so that every address stays in a range reserved for
+    /// documentation -- is broadcast to by the interface's own mask, and a recorder outside it is on none.
+    func testARecorderOnASubnetThatIsNotASlash24IsBroadcastToByTheRealMask() {
+        let narrow = wifi("192.0.2.7", "255.255.255.128")
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [narrow])
+        XCTAssertEqual(addresses, ["192.0.2.127", "255.255.255.255", "192.0.2.63"], "not the /24 guess")
+        XCTAssertEqual(WakeOnLan.addresses(forRecorderAt: "192.0.2.200", on: [narrow]), ["192.0.2.255", "192.0.2.200"],
+                       "the same /24 by its numbers, and another subnet by the mask")
     }
 
     func testARecorderOnAnotherWifiGetsNothingAddressedToThisDevicesNetwork() {
