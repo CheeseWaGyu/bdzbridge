@@ -147,7 +147,8 @@ the system stops the worker, the Swift task is cancelled (`NightRun.stop`), whic
 whose time is up look at, and the worker ends without waiting for Swift. WorkManager runs a stopped run again later;
 that one does nothing, as iOS runs no night twice. WorkManager adds to the manifest `WAKE_LOCK`,
 `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`, its initializer, services and receivers, and Room's invalidation
-service, and keeps its database in `no_backup/`.
+service, and keeps its database in `no_backup/`. The app's manifest takes `FOREGROUND_SERVICE` out again, as the run
+is never a foreground service, so that the app asks for what `docs/privacy.md` lists and no more (`PermissionsTests`).
 
 ## What has to be in place
 

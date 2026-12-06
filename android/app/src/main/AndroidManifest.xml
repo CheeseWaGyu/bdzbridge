@@ -5,6 +5,11 @@
          through Swift's URLSession, which the network security policy does not govern (docs/android-port-study.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- WorkManager asks for this one for the work it can run as a foreground service (setForeground), which the
+         overnight run does not do, so the app does not ask for it (docs/privacy.md lists what it asks for). -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
