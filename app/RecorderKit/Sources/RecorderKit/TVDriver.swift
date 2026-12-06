@@ -13,6 +13,10 @@ public final class TVFacts {
     /// The USB disk it records to, as an attach last read it, or as a round sent since has seen it: there
     /// or away, with no sizes.
     public internal(set) var storage: TVStorage?
+    /// The keys of its remote, in its own order, as the last attach read them (`ScalarClient.remoteKeys`): the
+    /// keys a remote on the screens can offer, and the only ones the driver presses (`TVDriver.press`). Empty
+    /// until an attach has read them, and for a television that would not list them then.
+    public internal(set) var remoteKeys: [TVRemoteKey] = []
 
     public init() {}
 }
@@ -29,6 +33,7 @@ public final class TVFacts {
 /// `cancel`, `update`, `sendWhatWaits`, `reserve`, `resend`): the steps, what each can come to, and the
 /// sentence said for it, through the link this is the driver of and that link's host. It is asked of the
 /// driver alone, which is handed no link: with its link gone nothing is sent. The app keeps what comes back.
+/// Its recordings are in `TVRecordings.swift`, and the keys of its remote in `TVRemote.swift`.
 /// A run with no screen asks the television through the same client and round, without a link
 /// (`sendWithNoScreen`).
 @MainActor
@@ -54,13 +59,20 @@ public final class TVDriver: LinkDriver {
     var listEmptySince: Date?
     /// How long a list that may still be coming is waited for.
     let titlesWait: TVTitlesWait
+    /// How long the television, once it has said it is active, is taken to be so still before a key of the remote
+    /// (`LinkRules.powerKnownFor`), and when it last said so, under which count of televisions let go of
+    /// (`DeviceLink.generation`): nil while that is not known (`TVRemote.swift`).
+    let powerKnownFor: TimeInterval
+    var activeAt: (at: Date, generation: Int)?
 
+    /// `powerKnownFor` is given only by the tests, which have no seconds to wait.
     public init(credentials: any TVCredentialStore, nickname: String, inFront: @escaping @MainActor () -> Bool,
-                titlesWait: TVTitlesWait = .afterAStart) {
+                titlesWait: TVTitlesWait = .afterAStart, powerKnownFor: TimeInterval = LinkRules.powerKnownFor) {
         self.credentials = credentials
         self.nickname = nickname
         self.inFront = inFront
         self.titlesWait = titlesWait
+        self.powerKnownFor = powerKnownFor
     }
 
     public var probeTimeout: TimeInterval { 5 }
@@ -83,9 +95,12 @@ public final class TVDriver: LinkDriver {
     // MARK: - attaching
 
     /// The first ask needs no registration: the MAC that says which television this is. Then the model, which is
-    /// only shown, and the USB disk, which needs the registration: a television that refuses it answered, so it
-    /// is there and is not given up on, but nothing can be asked of it until it is registered again. What waits
-    /// is sent last, as a recorder's attach does.
+    /// only shown, and the keys of its remote, which need no registration either and are kept for a remote on the
+    /// screens (`TVFacts.remoteKeys`): each is read as a read the app can do without is (`silenceOnly`), so that a
+    /// television that will not say them is attached all the same, with a remote of no keys, and only silence
+    /// ends the attach. Then the USB disk, which needs the registration: a television that refuses it answered, so
+    /// it is there and is not given up on, but nothing can be asked of it until it is registered again. What
+    /// waits is sent last, as a recorder's attach does.
     ///
     /// Something that answers the first ask and is not the television saved -- another television, by its MAC,
     /// or a device that is no television, by an answer no television gives a method that needs no registration
@@ -148,6 +163,7 @@ public final class TVDriver: LinkDriver {
                !model.isEmpty {
                 facts.model = model
             }
+            facts.remoteKeys = try await RecorderError.silenceOnly { try await client.remoteKeys() } ?? []
             facts.storage = try await client.storage()
             facts.needsPairing = false
             // The client that has heard which television answers it and that its cookie is taken: the one that

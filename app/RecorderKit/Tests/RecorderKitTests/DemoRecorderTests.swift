@@ -100,7 +100,7 @@ final class DemoRecorderTests: XCTestCase {
         let power = try await recorder.powerOn()
         XCTAssertEqual(power, "on")
         let status = try await recorder.playStatus()
-        XCTAssertEqual(status, ["playStatus": "stop"])
+        XCTAssertEqual(status, ["powerstatus": "PowerOn", "playstatus": "Stopped"])
         let clashes = try await recorder.conflicts(elements: XsrsElements.create(request(quality: 220)))
         XCTAssertEqual(clashes, [])
         let usb = try await recorder.disk(RecorderDisk.usbID)
@@ -447,5 +447,71 @@ final class DemoRecorderTests: XCTestCase {
         try await recorder.deleteRecorderRule(id: "0x00009999")
         let after = try await recorder.recorderRules()
         XCTAssertEqual(after, before)
+    }
+}
+
+// MARK: - its power and its remote
+
+extension DemoRecorderTests {
+    /// It is on as it is made, and says so as a real one does. It takes every key Sony's own app was seen to send,
+    /// remembering each, and its power key switches it to network standby, where a key and a play are refused with
+    /// 880 and its status says so; `X_PowerControl` with `on` switches it on again, and nothing else does. A name
+    /// it does not know is refused with 803, and nothing is remembered of it.
+    func testItsPowerAndTheKeysOfItsRemote() async throws {
+        let demo = DemoRecorder()
+        let recorder = RecorderClient(host: "192.0.2.63", transport: demo)
+        expectEqual(await demo.isOn, true)
+        expectEqual(try await recorder.playStatus()["powerstatus"], "PowerOn")
+
+        for key in RecorderRemoteKey.all where key != .power { try await recorder.sendKey(key) }
+        expectEqual(await demo.keysPressed, RecorderRemoteKey.all.filter { $0 != .power }.map(\.name))
+        expectEqual(await demo.isOn, true, "a key other than the power key switched it off")
+
+        try await recorder.sendKey(.power)
+        expectEqual(await demo.isOn, false)
+        expectEqual(try await recorder.playStatus(), ["powerstatus": "PowerInternalOn", "playstatus": "Stopped"])
+        for (what, request) in [("a key", { try await recorder.sendKey(.home) }),
+                                ("the power key", { try await recorder.sendKey(.power) }),
+                                ("a play", { try await recorder.playControl(titleID: "0x0000000000008001",
+                                                                            operation: "play") })] {
+            expectEqual(await refusal { try await request() }, "880", what)
+        }
+        expectEqual(await demo.keysPressed.count, RecorderRemoteKey.all.count, "a key refused was remembered")
+
+        let other = HTTPRequest(url: try XCTUnwrap(URL(string: "http://192.0.2.63:64220/X_PvrControl")),
+                                method: "POST", headers: Soap.headers(service: Upnp.pvrService, action: "X_PowerControl"),
+                                body: Data(Soap.body(service: Upnp.pvrService, action: "X_PowerControl",
+                                                     arguments: [("Operation", "PowerOn")]).utf8))
+        let refusedPower = try await demo.send(other)
+        XCTAssertEqual(refusedPower.statusCode, 500)
+        expectEqual(await demo.isOn, false, "an operation other than on switched it on")
+
+        try await recorder.powerOn()
+        expectEqual(await demo.isOn, true)
+        expectEqual(try await recorder.playStatus()["powerstatus"], "PowerOn")
+        try await recorder.sendKey(.home)
+        try await recorder.playControl(titleID: "0x0000000000008001", operation: "play")
+
+        let unknown = HTTPRequest(url: try XCTUnwrap(URL(string: "http://192.0.2.63:64220/X_PvrControl")),
+                                  method: "POST",
+                                  headers: Soap.headers(service: Upnp.pvrService, action: "X_InputRemoteKey"),
+                                  body: Data(Soap.body(service: Upnp.pvrService, action: "X_InputRemoteKey",
+                                                       arguments: [("RemoteKey", "NETFLIX")]).utf8))
+        let answer = try await demo.send(unknown)
+        XCTAssertEqual(answer.statusCode, 500)
+        XCTAssertEqual(try XmlNode.parse(answer.body).firstDescendantText("errorCode"), "803")
+        expectEqual(await demo.keysPressed.last, "HOME", "a name it does not know was remembered")
+    }
+
+    /// The UPnP code `request` was refused with, nil when it went through.
+    private func refusal(_ request: () async throws -> Void) async -> String? {
+        do {
+            try await request()
+            return nil
+        } catch RecorderError.soap(_, _, let code, _) {
+            return code
+        } catch {
+            return "\(error)"
+        }
     }
 }

@@ -9,12 +9,15 @@ import XCTest
 @MainActor
 final class TVDriverTests: XCTestCase {
     /// A link to `television` at `Stub.host`, its driver keeping `credentials`, with the MAC `saved` at the last
-    /// launch and the app in front unless `inFront` is false.
+    /// launch and the app in front unless `inFront` is false, and the television, once it has said it is active,
+    /// taken to be so for `knownFor` before a key of its remote.
     private func makeLink(_ television: DemoTV, _ credentials: any TVCredentialStore, saved: String? = nil,
-                          inFront: Bool = true) -> (DeviceLink, TVDriver, LinkWorld) {
+                          inFront: Bool = true, knownFor: TimeInterval = LinkRules.powerKnownFor)
+        -> (DeviceLink, TVDriver, LinkWorld) {
         let world = LinkWorld()
         world.devices[Stub.host] = television
-        let driver = TVDriver(credentials: credentials, nickname: "RecBridge", inFront: { inFront })
+        let driver = TVDriver(credentials: credentials, nickname: "RecBridge", inFront: { inFront },
+                              powerKnownFor: knownFor)
         let link = DeviceLink(host: Stub.host, session: SessionState(device: saved), driver: driver,
                               environment: world.environment)
         link.owner = world
@@ -46,7 +49,7 @@ final class TVDriverTests: XCTestCase {
         XCTAssertEqual(world.events, ["address \(Stub.host)", "MAC \(DemoTV.mac)", "send what waits", "reached"])
         let calls = await television.calls
         XCTAssertEqual(calls, ["getSystemSupportedFunction cookie=no pin=no", "getInterfaceInformation cookie=no pin=no",
-                               "getStorageList cookie=yes pin=no"])
+                               "getRemoteControllerInfo cookie=no pin=no", "getStorageList cookie=yes pin=no"])
     }
 
     /// Without a registration it answers, so it is there and not given up on; but nothing that needs one is sent,
@@ -357,6 +360,8 @@ final class TVDriverTests: XCTestCase {
     /// A cookie the television never gave.
     private nonisolated static let stale = TVCredentials(clientID: "BDBridge:test", cookie: "stale")
     private static let read = "getScheduleList", delete = "deleteSchedule"
+    /// What an attach reads the remote's keys with.
+    private static let keys = "getRemoteControllerInfo"
     /// What the check before an operation asks: which television answers.
     private static let asksWhich = "getSystemSupportedFunction"
     private static let left = "前の操作の失敗"
@@ -368,13 +373,14 @@ final class TVDriverTests: XCTestCase {
         let television: DemoTV, gate: TVGate, credentials: any TVCredentialStore
     }
 
-    /// Connected with the cookie the television knows, or with `credentials`; holding the three, or `holding`.
-    private func attached(with credentials: (any TVCredentialStore)? = nil,
-                          holding: [DemoTV.Schedule]? = nil) async -> Bench {
+    /// Connected with the cookie the television knows, or with `credentials`; holding the three, or `holding`;
+    /// taking the television as active for `knownFor` once it has said so.
+    private func attached(with credentials: (any TVCredentialStore)? = nil, holding: [DemoTV.Schedule]? = nil,
+                          knownFor: TimeInterval = LinkRules.powerKnownFor) async -> Bench {
         let television = DemoTV()
         await television.put(holding ?? [Self.drama, Self.reminder, Self.weather])
         let known = await registered(with: television)
-        let (link, driver, world) = makeLink(television, credentials ?? known)
+        let (link, driver, world) = makeLink(television, credentials ?? known, knownFor: knownFor)
         let gate = TVGate(television)
         world.devices[Stub.host] = gate
         await link.connect()
@@ -1223,7 +1229,7 @@ final class TVDriverTests: XCTestCase {
         XCTAssertTrue(bench.driver.canBeAsked)
         XCTAssertEqual(bench.world.events.filter { $0.hasPrefix("told") }, ["told, and read 2"])
         expectEqual(Array(await bench.gate.asked.dropFirst(before)),
-                    ["getSystemSupportedFunction", "getInterfaceInformation", "getStorageList", Self.read])
+                    ["getSystemSupportedFunction", "getInterfaceInformation", Self.keys, "getStorageList", Self.read])
     }
 
     /// From a television that answered and refused the cookie, pulling down is the reader asking for it to be
@@ -1242,7 +1248,7 @@ final class TVDriverTests: XCTestCase {
 
         XCTAssertEqual(bench.link.session.link.tries, tries + 1, "no connect was made")
         expectEqual(Array(await bench.gate.asked.dropFirst(before)),
-                    ["getSystemSupportedFunction", "getInterfaceInformation", "getStorageList"])
+                    ["getSystemSupportedFunction", "getInterfaceInformation", Self.keys, "getStorageList"])
         XCTAssertEqual(bench.world.problem, ScalarError.notRegistered.explanation)
     }
 
@@ -1251,7 +1257,7 @@ final class TVDriverTests: XCTestCase {
     private static let disk = "getStorageList", stations = "getContentList"
     private static let question = "getConflictScheduleList", create = "addSchedule"
     /// What an attach asks, and what a round that makes one reservation asks, by their methods and in order.
-    private static let attaching = ["getSystemSupportedFunction", "getInterfaceInformation", disk]
+    private static let attaching = ["getSystemSupportedFunction", "getInterfaceInformation", keys, disk]
     private static let round = [disk, read, stations, question, create, read]
 
     /// A television that receives the station the waiting rows are on, a gate before it, and a link whose host
@@ -1324,7 +1330,7 @@ final class TVDriverTests: XCTestCase {
         await bench.link.connect()
 
         expectEqual(await bench.television.calls,
-                    Self.attaching.prefix(2).map { "\($0) cookie=no pin=no" }
+                    Self.attaching.prefix(3).map { "\($0) cookie=no pin=no" }
                         + ([Self.disk] + Self.round).map { "\($0) cookie=yes pin=no" })
         XCTAssertEqual(bench.world.count("packet"), 0, "a packet was sent to a television")
         XCTAssertEqual(bench.world.events, ["address \(Stub.host)", "MAC \(DemoTV.mac)", "send what waits",
@@ -2813,9 +2819,175 @@ final class TVDriverTests: XCTestCase {
     }
 }
 
+// MARK: - the remote's keys
+
+/// The keys of the television's remote: read at each attach and kept, a television that will not list them
+/// attached all the same with none; and pressed through the driver, the power known first, by a read or by what the
+/// television said within the window, a television in standby pressed its power key alone, and a name it does not
+/// list sent nothing.
+extension TVDriverTests {
+    /// The invented television's key of that name, as its list gives it.
+    private static func remoteKey(_ name: String) throws -> TVRemoteKey {
+        try XCTUnwrap(DemoTV.remoteKeys.first { $0.name == name }, "the invented television lists no \(name)")
+    }
+
+    /// What `bench`'s television was asked since `before`, its keys by their names.
+    private func calls(of bench: Bench, since before: Int) async -> [String] {
+        Array(await bench.television.calls.dropFirst(before))
+    }
+
+    /// Each attach reads the keys, with no cookie, and keeps them in the television's order; one whose read the
+    /// television turns down goes through all the same, with a remote of no keys, and the next attach reads them
+    /// again.
+    func testTheRemotesKeysAreReadAtEachAttachAndATelevisionThatWillNotListThemIsAttachedAllTheSame() async {
+        let bench = await attached()
+        XCTAssertEqual(bench.driver.facts.remoteKeys, DemoTV.remoteKeys)
+        expectTrue(await bench.television.calls.contains("getRemoteControllerInfo cookie=no pin=no"))
+
+        await bench.gate.answer(Self.keys, with: HTTPResponse(statusCode: 500))
+        let attaches = bench.link.session.timesAttached
+        await bench.link.connect()
+        XCTAssertEqual(bench.link.session.timesAttached, attaches + 1, "a remote that could not be read failed the attach")
+        XCTAssertTrue(bench.driver.canBeAsked)
+        XCTAssertEqual(bench.driver.facts.remoteKeys, [], "the keys of the attach before were kept")
+        XCTAssertNil(bench.world.problem)
+
+        await bench.gate.stopAnswering(Self.keys)
+        await bench.link.connect()
+        XCTAssertEqual(bench.driver.facts.remoteKeys, DemoTV.remoteKeys)
+    }
+
+    /// A key goes to a television that says it is active, by the code its list gave, with the cookie; the keys
+    /// after it, within the window, go with no read first, and a key taken is no word of the power. With no window
+    /// each key is read for first. No line goes up for a key, and a key taken clears what an earlier failure left.
+    func testAKeyGoesToATelevisionThatSaysItIsActiveAndKeysInARowAreNotEachReadFirst() async throws {
+        let bench = await attached()
+        await bench.television.turn("active")
+        bench.world.problem = Self.left
+        let before = await bench.television.calls.count
+        let begun = bench.world.begun.count
+
+        expectEqual(await bench.driver.press(try Self.remoteKey("VolumeUp")), .pressed)
+        expectEqual(await bench.driver.press(try Self.remoteKey("VolumeDown")), .pressed)
+
+        expectEqual(await calls(of: bench, since: before), [
+            "getPowerStatus cookie=no pin=no", "X_SendIRCC VolumeUp cookie=yes pin=no",
+            "X_SendIRCC VolumeDown cookie=yes pin=no",
+        ])
+        XCTAssertEqual(Array(bench.world.begun.dropFirst(begun)), [], "a line went up for a key")
+        XCTAssertNil(bench.world.problem)
+
+        let every = await attached(knownFor: 0)
+        await every.television.turn("active")
+        let first = await every.television.calls.count
+        expectEqual(await every.driver.press(try Self.remoteKey("Up")), .pressed)
+        expectEqual(await every.driver.press(try Self.remoteKey("Down")), .pressed)
+        expectEqual(await calls(of: every, since: first), [
+            "getPowerStatus cookie=no pin=no", "X_SendIRCC Up cookie=yes pin=no",
+            "getPowerStatus cookie=no pin=no", "X_SendIRCC Down cookie=yes pin=no",
+        ], "with no window, a key went with no read of the power before it")
+    }
+
+    /// While the television says it is in standby, a key other than its power key is not sent, and the result
+    /// says so; the power key goes with no read, switches it on, and after it the power is read again before the
+    /// next key.
+    func testATelevisionInStandbyIsPressedItsPowerKeyAlone() async throws {
+        let bench = await attached()
+        expectEqual(await bench.television.power, "standby")
+        let before = await bench.television.calls.count
+
+        expectEqual(await bench.driver.press(try Self.remoteKey("Home")), .inStandby)
+        expectEqual(await bench.driver.press(try Self.remoteKey("Tv")), .inStandby)
+        expectEqual(await calls(of: bench, since: before), ["getPowerStatus cookie=no pin=no",
+                                                             "getPowerStatus cookie=no pin=no"],
+                    "a key other than the power key was sent to a television in standby")
+        expectEqual(await bench.television.power, "standby")
+
+        expectEqual(await bench.driver.press(try Self.remoteKey(TVDriver.powerKey)), .pressed)
+        expectEqual(await bench.television.power, "active")
+        expectEqual(await bench.driver.press(try Self.remoteKey("Home")), .pressed)
+        expectEqual(await calls(of: bench, since: before + 2), [
+            "X_SendIRCC TvPower cookie=yes pin=no", "getPowerStatus cookie=no pin=no",
+            "X_SendIRCC Home cookie=yes pin=no",
+        ], "the power key waited for a read, or the power was taken as known after it")
+
+        // Known active, and then the power key: what was known goes with it.
+        expectEqual(await bench.driver.press(try Self.remoteKey(TVDriver.powerKey)), .pressed)
+        expectEqual(await bench.television.power, "standby")
+        expectEqual(await bench.driver.press(try Self.remoteKey("Home")), .inStandby)
+    }
+
+    /// A name the television's list does not hold is sent nothing, and the result says so; a listed name is sent
+    /// by the code the list gave, whatever code the key handed in carries.
+    func testAKeyTheTelevisionDoesNotListIsNotSent() async throws {
+        let bench = await attached()
+        await bench.television.turn("active")
+        let before = await bench.gate.asked.count
+
+        expectEqual(await bench.driver.press(TVRemoteKey(name: "Netflix", code: "AAAAAgAAABoAAAB8Aw==")), .notListed)
+        expectEqual(Array(await bench.gate.asked.dropFirst(before)), [], "a key the television does not list was sent")
+
+        let listed = try Self.remoteKey("Mute")
+        expectEqual(await bench.driver.press(TVRemoteKey(name: "Mute", code: "another")), .pressed)
+        let bodies = await bench.television.bodies
+        let sent = try XmlNode.parse(Data(try XCTUnwrap(bodies.last).utf8))
+        XCTAssertEqual(sent.firstDescendantText("IRCCCode"), listed.code)
+    }
+
+    /// Turned away at the door -- no link, a television that wants its registration -- nothing is sent, and the
+    /// result says why. A check that heard a fault in place of the television sends nothing after it. Silence on
+    /// the read of the power is a read's; silence on a key may be a key that arrived, and loses the television; a
+    /// key refused for the cookie puts down that the registration is wanted.
+    func testWhatAKeyTurnedAwayOrUnansweredComesTo() async throws {
+        let alone = TVDriver(credentials: MemoryTVCredentials(), nickname: "RecBridge", inFront: { true })
+        expectEqual(await alone.press(try Self.remoteKey("Home")), .notDone(TVDriver.notConnected))
+
+        let refused = await attached(with: MemoryTVCredentials(Self.stale))
+        XCTAssertTrue(refused.driver.facts.needsPairing)
+        refused.world.problem = Self.left
+        var before = await refused.gate.asked.count
+        expectEqual(await refused.driver.press(try Self.remoteKey("Home")),
+                    .notDone(ScalarError.notRegistered.explanation))
+        expectEqual(Array(await refused.gate.asked.dropFirst(before)), [])
+        XCTAssertEqual(refused.world.problem, Self.left)
+
+        let faulted = await attached()
+        await faulted.television.turn("active")
+        await faulted.gate.answer(Self.asksWhich, with: HTTPResponse(statusCode: 500))
+        _ = await faulted.link.ensureUp(evenIfRecent: true)
+        let fault = ScalarError.http(status: 500, method: Self.asksWhich).explanation
+        before = await faulted.gate.asked.count
+        expectEqual(await faulted.driver.press(try Self.remoteKey("Home")), .notDone(fault))
+        expectEqual(Array(await faulted.gate.asked.dropFirst(before)), [Self.asksWhich],
+                    "something was sent after a check that heard a fault")
+
+        let unread = await attached()
+        await unread.gate.silence("getPowerStatus")
+        expectEqual(await unread.driver.press(try Self.remoteKey("Home")), .notDone(unread.driver.noAnswerLine))
+        expectFalse(await unread.gate.asked.contains("X_SendIRCC"))
+
+        let unanswered = await attached()
+        await unanswered.television.turn("active")
+        await unanswered.gate.silence("X_SendIRCC")
+        expectEqual(await unanswered.driver.press(try Self.remoteKey("Home")), .notDone(TVDriver.mayHaveArrived))
+        XCTAssertEqual(unanswered.world.problem, TVDriver.mayHaveArrived)
+        XCTAssertTrue(unanswered.link.session.unreachable, "silence on a key did not lose the television")
+        expectEqual(await unanswered.gate.asked.filter { $0 == "X_SendIRCC" }.count, 1, "a key was sent again")
+
+        let forbidden = await attached()
+        await forbidden.television.turn("active")
+        await forbidden.gate.answer("X_SendIRCC", with: HTTPResponse(statusCode: 403))
+        let wanted = ScalarError.http(status: 403, method: "X_SendIRCC").explanation
+        expectEqual(await forbidden.driver.press(try Self.remoteKey("Home")), .notDone(wanted))
+        XCTAssertEqual(forbidden.world.problem, wanted)
+        XCTAssertTrue(forbidden.driver.facts.needsPairing, "a key refused for the cookie did not ask for the registration")
+    }
+}
+
 /// Stands between a link and an invented television, for a test that needs something to happen at one method:
 /// no answer to it from then on, or something done first -- a row taken off the television between the read and
-/// the delete. What was asked is put down by its method, in order, whether or not it was passed on.
+/// the delete. What was asked is put down by its method, in order, whether or not it was passed on; a key of the
+/// remote, which is no JSON-RPC, by its action, `X_SendIRCC`.
 actor TVGate: HTTPTransport {
     private let television: DemoTV
     private(set) var asked: [String] = []
@@ -2843,7 +3015,7 @@ actor TVGate: HTTPTransport {
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         let object = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any]
-        let method = object?["method"] as? String ?? ""
+        let method = request.url.path == "/sony/ircc" ? "X_SendIRCC" : object?["method"] as? String ?? ""
         asked.append(method)
         versions.append("\(method) \(object?["version"] as? String ?? "")")
         await first[method]?()

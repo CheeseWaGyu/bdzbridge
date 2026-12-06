@@ -13,7 +13,8 @@ import Foundation
 /// seen of a real one and what is taken without having been seen.
 ///
 /// Each request is put down in `calls` as its method and whether a cookie or a PIN came with it, which is what the
-/// tests read: what was asked, never the cookie itself. Its body is kept beside it, in `bodies`.
+/// tests read: what was asked, never the cookie itself; a key of its remote as `X_SendIRCC` and the key's name
+/// (`ircc`). Its body is kept beside it, in `bodies`.
 public actor DemoTV: HTTPTransport {
     /// Sony's OUI and the rest zeroed, as everywhere in this repository, with a last digit of its own.
     public static let mac = "f8:4e:17:00:00:0a"
@@ -24,7 +25,8 @@ public actor DemoTV: HTTPTransport {
     /// read it as a real one's.
     public static let inventedError = 99999
 
-    /// `standby` or `active`. It shows its PIN, and so can be registered by one, only when active.
+    /// `standby` or `active`. It shows its PIN, and so can be registered by one, only when active. Its remote's
+    /// power key turns it over (`ircc`).
     public var power: String
     public private(set) var mac: String
     private var silent = false
@@ -458,6 +460,7 @@ public actor DemoTV: HTTPTransport {
     }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        if request.url.path == "/sony/ircc" { return try ircc(request) }
         let object = (try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:]
         let method = object["method"] as? String ?? ""
         let id = object["id"] as? Int ?? 0
@@ -480,6 +483,10 @@ public actor DemoTV: HTTPTransport {
             return ok(#"[{"status":"notStarted"}]"#, id)
         case "getSystemSupportedFunction":
             return ok(#"[[{"option":"WOL","value":"\#(mac)"}]]"#, id)
+        case "getRemoteControllerInfo":
+            // A real one listed its keys with no cookie and with one alike.
+            let rows = Self.remoteKeys.map { ["name": $0.name, "value": $0.code] }
+            return json(["result": [["bundled": true, "type": "IR_REMOTE_BUNDLE_TYPE_RESERVED01"], rows], "id": id])
         case "getStorageList":
             guard let cookie, cookies.contains(cookie) else { return HTTPResponse(statusCode: 403) }
             // A real one whose disk was not there was seen to say that and nothing of its size.
@@ -560,7 +567,7 @@ public actor DemoTV: HTTPTransport {
     /// answers them in, with no types written out.
     private static let speaks: [String: [(method: String, version: String)]] = [
         "system": [("getPowerStatus", "1.0"), ("getInterfaceInformation", "1.0"), ("getSystemSupportedFunction", "1.0"),
-                   ("getStorageList", "1.1")],
+                   ("getStorageList", "1.1"), ("getRemoteControllerInfo", "1.0")],
         "recording": [("getRecordingStatus", "1.0"), ("getConflictScheduleList", "1.0"), ("getScheduleList", "1.1"),
                       ("deleteSchedule", "1.1"), ("addSchedule", "1.1"), ("addSchedule", "1.2")],
         "avContent": [("deleteContent", "1.0"), ("setDeleteProtection", "1.0"), ("getContentCount", "1.0"),
@@ -569,7 +576,8 @@ public actor DemoTV: HTTPTransport {
     ]
 
     /// What an older one speaks, as a 2014 set lists it: no `getStorageList`, the recording service in 1.0 alone,
-    /// and the recordings' list in 1.0 and 1.2.
+    /// and the recordings' list in 1.0 and 1.2. No `getRemoteControllerInfo` either, so that it lists no keys:
+    /// whether a set of that kind lists them has not been seen.
     private static let olderSpeaks: [String: [(method: String, version: String)]] = [
         "system": [("getPowerStatus", "1.0"), ("getInterfaceInformation", "1.0"), ("getSystemSupportedFunction", "1.0")],
         "recording": [("getRecordingStatus", "1.0"), ("getConflictScheduleList", "1.0"), ("getScheduleList", "1.0"),
@@ -963,6 +971,57 @@ public actor DemoTV: HTTPTransport {
 
     private func ok(_ result: String, _ id: Int) -> HTTPResponse {
         HTTPResponse(statusCode: 200, body: Data(#"{"result":\#(result),"id":\#(id)}"#.utf8))
+    }
+
+    // MARK: - the remote
+
+    /// The keys of its remote as it lists them (`getRemoteControllerInfo`): the 53 keys of Sony's own app's
+    /// television remote and the power key, `TvPower`, by their names and in the order a real one listed them
+    /// among its 152. The names are Sony's and say nothing of a household. The codes are invented, each a frame
+    /// in the shape of Sony's -- a kind, a device and a command, four bytes each, and an end of 3 -- for a device
+    /// of this one's own numbering, the command its place in the list.
+    public static let remoteKeys: [TVRemoteKey] = [
+        "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "Num0", "Num11", "Enter",
+        "ChannelUp", "ChannelDown", "VolumeUp", "VolumeDown", "Mute", "TvPower", "MediaAudioTrack", "Tv", "TvInput",
+        "Right", "Left", "Display", "Home", "Confirm", "Up", "Down", "EPG", "TenKey", "BSCS", "Ddata", "Stop", "Pause",
+        "Play", "Rewind", "Forward", "Rec", "Return", "Blue", "Red", "Green", "Yellow", "SubTitle", "Digital", "Prev",
+        "Next", "Mode3D", "SyncMenu", "OneTouchView", "FootballMode", "ActionMenu", "Help", "TvSatellite",
+    ].enumerated().map { place, name in
+        TVRemoteKey(name: name, code: Data([0, 0, 0, 1, 0, 0, 0, 0x7f, 0, 0, 0, UInt8(place + 1), 3])
+            .base64EncodedString())
+    }
+
+    /// A key pressed, `X_SendIRCC` posted to `/sony/ircc`, as a real one was seen to answer one: refused with a
+    /// bare 403 with no cookie, or one it did not give, and taken with an empty `X_SendIRCCResponse` with its own.
+    /// It is put down in `calls` by the name its list gives the code, `?` for a code it does not list, beside
+    /// whether a cookie or a PIN came. The power key turns its power over, from standby to active and back; every
+    /// other key it takes changes nothing, in standby as well, as a real one took `VolumeUp` and `Home` there.
+    /// A request that is not the action, or a code it does not list, is turned down with a fault carrying the
+    /// invented error: what a real one answers either has not been seen.
+    private func ircc(_ request: HTTPRequest) throws -> HTTPResponse {
+        let sent = try? XmlNode.parse(request.body ?? Data())
+        let code = sent?.firstDescendantText("IRCCCode")
+        let name = Self.remoteKeys.first { $0.code == code }?.name
+        let cookie = request.headers["Cookie"].map { String($0.dropFirst("auth=".count)) }
+        calls.append("X_SendIRCC \(name ?? "?") cookie=\(cookie == nil ? "no" : "yes")"
+                     + " pin=\(request.headers["Authorization"] == nil ? "no" : "yes")")
+        bodies.append(String(decoding: request.body ?? Data(), as: UTF8.self))
+        if silent { throw RecorderError.transport("The request timed out.") }
+        guard let cookie, cookies.contains(cookie) else { return HTTPResponse(statusCode: 403) }
+        guard request.method == "POST", request.headers["SOAPACTION"] == "\"\(ScalarClient.irccService)#X_SendIRCC\"",
+              sent?.firstDescendant("X_SendIRCC") != nil, let name else {
+            let fault = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                + "<s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>"
+                + "<UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>\(Self.inventedError)</errorCode>"
+                + "</UPnPError></detail></s:Fault></s:Body></s:Envelope>"
+            return HTTPResponse(statusCode: 500, body: Data(fault.utf8))
+        }
+        if name == TVDriver.powerKey { power = power == "active" ? "standby" : "active" }
+        let taken = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+            + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>"
+            + "<u:X_SendIRCCResponse xmlns:u=\"\(ScalarClient.irccService)\"></u:X_SendIRCCResponse>"
+            + "</s:Body></s:Envelope>"
+        return HTTPResponse(statusCode: 200, body: Data(taken.utf8))
     }
 
     /// An answer whose values have to be escaped: titles and station names are whatever was put.

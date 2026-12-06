@@ -3,9 +3,10 @@ import XCTest
 @testable import RecorderKit
 
 /// A television's control API as the client speaks it: the envelope, the answers in their two depths, the
-/// errors, the registration with its cookie, its reservations read and deleted, its stations, and a
-/// reservation asked about and made. The answers are written here in the television's shapes with invented
-/// values: nothing in them comes from a real one.
+/// errors, the registration with its cookie, its reservations read and deleted, its stations, a reservation
+/// asked about and made, and the remote's keys read and pressed. The answers are written here in the
+/// television's shapes with invented values: nothing in them comes from a real one but a few of the remote's
+/// keys, which are Sony's names and codes, as a television listed them, and say nothing of a household.
 final class ScalarClientTests: XCTestCase {
     private func ok(_ result: String, id: Int = 1) -> HTTPResponse {
         HTTPResponse(statusCode: 200, body: Data(#"{"result":\#(result),"id":\#(id)}"#.utf8))
@@ -1280,6 +1281,217 @@ final class ScalarClientTests: XCTestCase {
             [["uri": "usb:recStorage?id=7", "isProtected": false]] as NSArray,
             [["uri": "usb:recStorage?id=7"]] as NSArray,
         ])
+    }
+
+    // MARK: - the remote
+
+    /// An answer of `getRemoteControllerInfo` in the shape a television gave it: an object that describes the
+    /// remote, then the list of its keys. Their names and codes are Sony's own, as that television listed them,
+    /// and two of them share a code, as two did there.
+    private static let remote = #"[{"bundled":true,"type":"IR_REMOTE_BUNDLE_TYPE_RESERVED01"},"#
+        + #"[{"name":"Num1","value":"AAAAAQAAAAEAAAAAAw=="},{"name":"Num12","value":"AAAAAQAAAAEAAAALAw=="},"#
+        + #"{"name":"Enter","value":"AAAAAQAAAAEAAAALAw=="},{"name":"VolumeUp","value":"AAAAAQAAAAEAAAASAw=="},"#
+        + #"{"name":"TvPower","value":"AAAAAQAAAAEAAAAVAw=="}]]"#
+    private static let volumeUp = "AAAAAQAAAAEAAAASAw=="
+
+    /// A key pressed, as Sony's own app was answered: an empty `X_SendIRCCResponse`.
+    private static let pressed = HTTPResponse(statusCode: 200, body: Data((
+        #"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" "#
+            + #"s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>"#
+            + #"<u:X_SendIRCCResponse xmlns:u="urn:schemas-sony-com:service:IRCC:1"></u:X_SendIRCCResponse>"#
+            + "</s:Body></s:Envelope>").utf8))
+
+    /// The keys are asked for in one request, `system.getRemoteControllerInfo` 1.0 with nothing in its
+    /// parameters, with no cookie unless the cookie is asked for; and every key comes back in the television's
+    /// order, two that share a code included.
+    func testTheRemotesKeysAreReadInItsOrderWithNoCookieUnlessAsked() async throws {
+        let transport = StubTransport(always: ok(Self.remote))
+        let (tv, _) = client(transport, Self.kept)
+
+        let keys = try await tv.remoteKeys()
+        let withTheCookie = try await tv.remoteKeys(withTheCookie: true)
+
+        XCTAssertEqual(keys.map(\.name), ["Num1", "Num12", "Enter", "VolumeUp", "TvPower"])
+        XCTAssertEqual(keys.first, TVRemoteKey(name: "Num1", code: "AAAAAQAAAAEAAAAAAw=="))
+        XCTAssertEqual(keys[1].code, keys[2].code)
+        XCTAssertEqual(withTheCookie, keys)
+        let sent = await transport.requests
+        XCTAssertEqual(sent.map(\.url.absoluteString), Array(repeating: "http://\(Stub.host):80/sony/system", count: 2))
+        XCTAssertEqual(sent.map(\.method), ["POST", "POST"])
+        XCTAssertEqual(sent.map { $0.headers["Content-Type"] }, ["application/json", "application/json"])
+        XCTAssertEqual(sent.map { $0.headers["Cookie"] }, [nil, "auth=kept"])
+        for request in sent {
+            let body = try json(request)
+            XCTAssertEqual(body["method"] as? String, "getRemoteControllerInfo")
+            XCTAssertEqual(body["version"] as? String, "1.0")
+            XCTAssertEqual(body["params"] as? NSArray, [] as NSArray)
+        }
+    }
+
+    /// A list with no keys is a remote with none; a row that is no key is left out; a result with no list in it
+    /// cannot be read. Asked for with the cookie, nothing is sent without one, and a television without the
+    /// method answers that it cannot.
+    func testARemoteWithNoKeysRowsThatAreNoKeysAndAnAnswerWithNoList() async throws {
+        let (none, _) = client(StubTransport(always: ok(#"[{"bundled":true,"type":"x"},[]]"#)))
+        let empty = try await none.remoteKeys()
+        XCTAssertEqual(empty, [])
+
+        let rows = #"[{"bundled":true},[{"name":"Num1"},{"value":"AAAAAQAAAAEAAAAAAw=="},{"name":"","value":"x"},"#
+            + #"{"name":"Mute","value":1},"Num2",{"name":"VolumeUp","value":"\#(Self.volumeUp)"}]]"#
+        let (some, _) = client(StubTransport(always: ok(rows)))
+        let kept = try await some.remoteKeys()
+        XCTAssertEqual(kept, [TVRemoteKey(name: "VolumeUp", code: Self.volumeUp)])
+
+        for (name, answer) in [("no list", #"[{"bundled":true,"type":"x"}]"#), ("nothing", "[]"),
+                               ("an object", #"{"keys":[]}"#)] {
+            let (odd, _) = client(StubTransport(always: ok(answer)))
+            expectEqual(await failure { _ = try await odd.remoteKeys() },
+                        ScalarError.unreadable(method: "getRemoteControllerInfo").failure, name)
+        }
+
+        let nothing = StubTransport(always: ok(Self.remote))
+        let (unregistered, _) = client(nothing)
+        expectEqual(await failure { _ = try await unregistered.remoteKeys(withTheCookie: true) }, .needsPairing)
+        expectEqual(await nothing.requests.count, 0, "sent without a registration")
+
+        let (older, _) = client(StubTransport(always: failed(12, "No Such Method")))
+        let cannot = await failure { _ = try await older.remoteKeys() }
+        guard case .deviceCannot? = cannot else { return XCTFail("error 12 read as \(String(describing: cannot))") }
+    }
+
+    /// A key is Sony's IRCC: a SOAP `X_SendIRCC` posted to `/sony/ircc` on port 80, its code the one argument,
+    /// with the SOAP action and the content type Sony's own app sent, and the cookie; or with no cookie, where
+    /// that is asked for to measure. The code is written as text, whatever it holds. Nothing is sent with
+    /// nothing registered, nor to an address that is not one.
+    func testAKeyIsSentAsSonysIRCC() async throws {
+        let transport = StubTransport(always: Self.pressed)
+        let (tv, _) = client(transport, Self.kept)
+
+        try await tv.sendKey(Self.volumeUp)
+        try await tv.sendKey(Self.volumeUp, withTheCookie: false)
+        try await tv.sendKey("<a&b>")
+
+        let sent = await transport.requests
+        XCTAssertEqual(sent.count, 3)
+        let envelope = #"<?xml version="1.0" encoding="utf-8"?><s:Envelope "#
+            + #"s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" "#
+            + #"xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>"#
+            + #"<u:X_SendIRCC xmlns:u="urn:schemas-sony-com:service:IRCC:1">"#
+            + "<IRCCCode>\(Self.volumeUp)</IRCCCode></u:X_SendIRCC></s:Body></s:Envelope>"
+        for request in sent {
+            XCTAssertEqual(request.method, "POST")
+            XCTAssertEqual(request.url.absoluteString, "http://\(Stub.host):80/sony/ircc")
+            XCTAssertEqual(request.timeout, ScalarClient.timeout)
+        }
+        let soap = ["Content-Type": "text/xml; charset=UTF-8",
+                    "SOAPACTION": #""urn:schemas-sony-com:service:IRCC:1#X_SendIRCC""#]
+        XCTAssertEqual(sent[0].headers, soap.merging(["Cookie": "auth=kept"]) { $1 })
+        XCTAssertEqual(sent[1].headers, soap)
+        XCTAssertEqual(sent.prefix(2).map { String(decoding: $0.body ?? Data(), as: UTF8.self) }, [envelope, envelope])
+        XCTAssertEqual(try XmlNode.parse(XCTUnwrap(sent[2].body)).firstDescendantText("IRCCCode"), "<a&b>")
+
+        let nothing = StubTransport(always: Self.pressed)
+        let (unregistered, _) = client(nothing)
+        expectEqual(await failure { try await unregistered.sendKey(Self.volumeUp) }, .needsPairing)
+        let bad = ScalarClient(host: "192.0.2.10:80", transport: nothing, credentials: MemoryTVCredentials(Self.kept))
+        expectEqual(await failure { try await bad.sendKey(Self.volumeUp) }, .badAddress)
+        expectEqual(await nothing.requests.count, 0, "sent with nothing registered, or to no address")
+    }
+
+    /// What a key is answered with, read as the client reads every request: an empty `X_SendIRCCResponse` is the
+    /// key pressed; a UPnP fault, at whatever status, the key turned down with its code; 401 and 403 the
+    /// registration wanted, and 503 busy, whatever the body; any other status that status; and an answer that is
+    /// not the action's, a fault whose code is no number among them, one that cannot be read. Silence is
+    /// silence, and nothing is sent a second time for it.
+    func testWhatAKeyIsAnsweredWith() async throws {
+        let fault = { (code: String, status: Int) in HTTPResponse(statusCode: status, body: Stub.fault(code).body) }
+        let codeless = HTTPResponse(statusCode: 500, body: Data((
+            #"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>"#
+                + "<s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring></s:Fault>"
+                + "</s:Body></s:Envelope>").utf8))
+        let another = HTTPResponse(statusCode: 200, body: Data((
+            #"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>"#
+                + #"<u:X_GetStatusResponse xmlns:u="urn:schemas-sony-com:service:IRCC:1"></u:X_GetStatusResponse>"#
+                + "</s:Body></s:Envelope>").utf8))
+        let unreadable = ScalarError.unreadable(method: "X_SendIRCC").failure
+        let cases: [(String, HTTPResponse, DeviceFailure?)] = [
+            ("pressed", Self.pressed, nil),
+            ("a fault at 500", fault("401", 500), .refused(reason: "テレビがエラーを返しました (401: X_SendIRCC)")),
+            ("a fault at 200", fault("800", 200), .refused(reason: "テレビがエラーを返しました (800: X_SendIRCC)")),
+            ("401", HTTPResponse(statusCode: 401), .needsPairing),
+            ("403 with a fault", fault("606", 403), .needsPairing),
+            ("503", HTTPResponse(statusCode: 503), .busy),
+            ("a fault with no code", codeless, ScalarError.http(status: 500, method: "X_SendIRCC").failure),
+            ("404", HTTPResponse(statusCode: 404), ScalarError.http(status: 404, method: "X_SendIRCC").failure),
+            ("a 200 that is no XML", HTTPResponse(statusCode: 200, body: Data("OK".utf8)), unreadable),
+            ("an empty 200", HTTPResponse(statusCode: 200), unreadable),
+            ("another action's answer", another, unreadable),
+            ("a code that is no number", fault("x1", 500), unreadable),
+        ]
+        for (name, answer, expected) in cases {
+            let (tv, _) = client(StubTransport(always: answer), Self.kept)
+            expectEqual(await failure { try await tv.sendKey(Self.volumeUp) }, expected, name)
+        }
+
+        let (refusing, _) = client(StubTransport(always: fault("401", 500)), Self.kept)
+        do {
+            try await refusing.sendKey(Self.volumeUp)
+            XCTFail("no error")
+        } catch let error as ScalarError {
+            XCTAssertEqual(error, .fault(action: "X_SendIRCC", code: 401))
+            XCTAssertTrue(error.failure.turnsTheRequestDown, "a key turned down was not read as a refusal")
+        }
+
+        let silent = StubTransport { _, _ in throw RecorderError.transport("The request timed out.") }
+        let (unanswered, _) = client(silent, Self.kept)
+        expectEqual(await failure { try await unanswered.sendKey(Self.volumeUp) }, .silent)
+        expectEqual(await silent.requests.count, 1, "a key met by silence was sent again")
+
+        let forbidden = StubTransport(always: HTTPResponse(statusCode: 403))
+        let (bare, _) = client(forbidden, Self.kept)
+        expectEqual(await failure { try await bare.sendKey(Self.volumeUp, withTheCookie: false) }, .needsPairing)
+        expectEqual(await forbidden.requests.count, 1, "a key with no cookie was sent again")
+    }
+
+    /// A 403 is sent again once when another client has renewed the cookie in between, as any request that needs
+    /// the registration is; with the cookie the store still holds, it is not.
+    func testAKeyAnswered403IsSentAgainOnceWithANewerCookie() async throws {
+        let store = MemoryTVCredentials(TVCredentials(clientID: "BDBridge:test", cookie: "old"))
+        let transport = StubTransport { _, index in
+            guard index == 0 else { return Self.pressed }
+            store.save(TVCredentials(clientID: "BDBridge:test", cookie: "new"))
+            return HTTPResponse(statusCode: 403)
+        }
+        let tv = ScalarClient(host: Stub.host, transport: transport, credentials: store)
+
+        try await tv.sendKey(Self.volumeUp)
+
+        expectEqual(await transport.requests.map { $0.headers["Cookie"] }, ["auth=old", "auth=new"])
+    }
+
+    /// A key waits its turn behind a request that is out, as every request does: one at a time, in the order
+    /// they were handed over.
+    func testAKeyWaitsItsTurnBehindARequestThatIsOut() async throws {
+        let (held, release) = AsyncStream<Void>.makeStream()
+        let power = ok(#"[{"status":"active"}]"#)
+        let transport = StubTransport { request, index in
+            if index == 0 { for await _ in held { break } }
+            return request.url.path == "/sony/ircc" ? Self.pressed : power
+        }
+        let (tv, _) = client(transport, Self.kept)
+
+        let asking = Task { try await tv.powerStatus() }
+        expectTrue(await eventually { await transport.requests.count == 1 }, "the first request never went")
+        let pressing = Task { try await tv.sendKey(Self.volumeUp) }
+        expectTrue(await eventually { await tv.requestsInLine == 2 }, "the key was never queued")
+        expectEqual(await transport.requests.count, 1, "the key went beside the request that was out")
+        release.yield()
+        release.finish()
+
+        _ = try await asking.value
+        try await pressing.value
+        expectEqual(await transport.requests.map(\.url.path), ["/sony/system", "/sony/ircc"])
+        expectEqual(await transport.maxConcurrent, 1)
     }
 
     // MARK: - the same on the invented television

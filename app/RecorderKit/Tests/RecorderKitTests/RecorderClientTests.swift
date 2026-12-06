@@ -363,3 +363,66 @@ extension RecorderClientTests {
         XCTAssertTrue(body.contains("<RecordScheduleID>0x00000000000d37f7</RecordScheduleID>"), body)
     }
 }
+
+// MARK: - the remote's keys
+
+extension RecorderClientTests {
+    /// A key is `X_InputRemoteKey` posted to the PVR service, the key's name its one argument and nothing else;
+    /// an 880 is the recorder in standby, any other code the key turned down, and silence is not sent again.
+    func testAKeyIsSentByItsNameAsTheRecordersRemoteKey() async throws {
+        let transport = StubTransport(always: Stub.soap("X_InputRemoteKey"))
+        let client = RecorderClient(host: Stub.host, transport: transport)
+
+        try await client.sendKey(.guide)
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        let request = try XCTUnwrap(requests.first)
+        XCTAssertEqual(request.url.absoluteString, "http://192.0.2.10:64220/X_PvrControl")
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.headers["SOAPACTION"], "\"\(Upnp.pvrService)#X_InputRemoteKey\"")
+        let body = try XmlNode.parse(XCTUnwrap(request.body))
+        let action = try XCTUnwrap(body.firstDescendant("X_InputRemoteKey"))
+        XCTAssertEqual(action.children.map(\.name), ["RemoteKey"])
+        XCTAssertEqual(action.firstDescendantText("RemoteKey"), "PROGRAM_LIST")
+
+        for (code, expected) in [("880", DeviceFailure.needsPower), ("803", nil)] {
+            let refusing = RecorderClient(host: Stub.host, transport: StubTransport(always: Stub.fault(code)))
+            do {
+                try await refusing.sendKey(.home)
+                XCTFail("a fault \(code) was taken for a key pressed")
+            } catch let error as RecorderError {
+                if let expected { XCTAssertEqual(error.failure, expected, code) }
+                XCTAssertTrue(expected != nil || error.failure.turnsTheRequestDown, "\(code): \(error.failure)")
+            }
+        }
+        let silent = StubTransport { _, _ in throw RecorderError.transport("timed out") }
+        do {
+            try await RecorderClient(host: Stub.host, transport: silent).sendKey(.home)
+            XCTFail("silence was taken for a key pressed")
+        } catch let error as RecorderError {
+            XCTAssertEqual(error.failure, .silent)
+        }
+        expectEqual(await silent.requests.count, 1, "a key met by silence was sent again")
+    }
+
+    /// The keys are the 53 names Sony's own app was seen to send, in the order its buttons were pressed, each once;
+    /// the number keys by their buttons, 1 to 12, the tenth sending `10KEY_0`.
+    func testTheRecordersKeysAreTheNamesSonysAppSent() {
+        XCTAssertEqual(RecorderRemoteKey.all.map(\.name), [
+            "HOME", "PROGRAM_LIST", "TITLE_INFO", "DISPLAY", "UP", "DOWN", "LEFT", "RIGHT", "EXEC", "BACK", "TOOL",
+            "CH_UP", "CH_DOWN", "D", "CLEAR", "DTRR", "BS", "CS", "BSCS4K", "BS_10KEY",
+            "10KEY_1", "10KEY_2", "10KEY_3", "10KEY_4", "10KEY_5", "10KEY_6", "10KEY_7", "10KEY_8", "10KEY_9",
+            "10KEY_0", "10KEY_11", "10KEY_12",
+            "BLUE", "RED", "GREEN", "YELLOW", "PREV", "NEXT", "REPLAY", "SKIP", "FR", "PLAY", "FF", "REC", "PAUSE",
+            "PLAY_STOP", "MARK", "AUDIO_SELECT", "CAPTION_SELECT", "DVD_MENU", "OPEN_CLOSE", "INPUT_SELECT", "POWER",
+        ])
+        XCTAssertEqual(Set(RecorderRemoteKey.all).count, 53)
+        XCTAssertEqual(RecorderRemoteKey.number(1)?.name, "10KEY_1")
+        XCTAssertEqual(RecorderRemoteKey.number(10)?.name, "10KEY_0")
+        XCTAssertEqual(RecorderRemoteKey.number(12)?.name, "10KEY_12")
+        XCTAssertNil(RecorderRemoteKey.number(0))
+        XCTAssertNil(RecorderRemoteKey.number(13))
+        XCTAssertEqual(RecorderRemoteKey.power.name, "POWER")
+    }
+}

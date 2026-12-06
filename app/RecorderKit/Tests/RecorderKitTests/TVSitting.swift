@@ -1604,6 +1604,7 @@ actor TVSitting {
         case .unreadable: "an answer that cannot be read"
         case .notATelevision: "not a television"
         case .notRegistered: "nothing registered to send it with"
+        case .fault(_, let code): "a refusal, UPnP error \(code)"
         case nil: "an error that is not the television's"
         }
     }

@@ -358,6 +358,40 @@ import XCTest
 /// **Afterwards** the owner takes the client registered for the sitting off the television's list of
 /// registered devices; `testReadingWhatNeedsTheRegistration` is then to fail with HTTP 403, and the jar is
 /// deleted.
+///
+/// ## The remote's keys
+///
+/// Two checks are for the remote: the keys the television lists, and one of them pressed, by the client's own
+/// requests for them. Every command is written out whole, as above: its variables on the command line and never
+/// exported, one test to a command, `TV_JAR` an absolute path git does not track. The first needs no
+/// registration and changes nothing:
+///
+///     TV_HOST=192.0.2.20 swift test --filter LiveTVTests/testReadingTheRemoteKeys
+///
+/// It says how many keys the television lists, asked with no cookie as its method table says it may be, and
+/// their names, which are Sony's and say nothing of a household; which names share a code; and which keys the
+/// second check presses only with leave for the power. With `TV_JAR` beside them it asks again with the cookie,
+/// and says whether the two lists agree.
+///
+/// The second **presses one key on the television**, once, as the app would, the television on and the owner at
+/// it watching the panel:
+///
+///     TV_HOST=… TV_JAR=… TV_KEY=<a name> TV_WRITE=testSendingAKey swift test --filter LiveTVTests/testSendingAKey
+///
+/// `TV_KEY` is a name as the first check listed it, such as `VolumeUp`: one the television does not list fails
+/// the check with no key sent. The key goes with the cookie in the jar `testRegistering` kept; with
+/// `TV_NO_COOKIE=1` in place of `TV_JAR`, with none, to see what the television answers a key sent so. It says
+/// what the television says its power is before, pressing nothing on one that does not say it, and after; and
+/// what the key came to by its kind: accepted, the registration wanted, a refusal with its UPnP code, no answer.
+/// `TV_WRITE` is the name of the test, as for the sitting: set to anything else, or not at all, the check is
+/// skipped with nothing sent. A key that lights the panel, darkens it or sets it to go dark -- a name with Power,
+/// Wake, Sleep, PicOff or PictureOff in it, or one that shares its code with such a key, as `Sleep` shares
+/// `PowerOff`'s -- fails the check with no key sent, unless `TV_ALLOW_POWER=1` is on the command line as well: a
+/// name typed wrong is not to switch the television on or off.
+///
+/// What a television answers a code it does not list is not asked. Every code is a frame of Sony's remote
+/// protocol -- a kind of device and a command for it -- and the list leaves out commands a television may still
+/// act on, so no code can be chosen that is sure to do nothing.
 final class LiveTVTests: XCTestCase {
     func testWhatIsAtTheAddress() async throws {
         let client = try liveClient(MemoryTVCredentials())
@@ -1656,5 +1690,148 @@ final class RecordingWrite {
         say("\(what): \(came) (\(String(format: "%.2f s", (ContinuousClock.now - began) / .seconds(1))))")
         await LiveTVTests.sayingPower(of: client, say, "after it")
         return taken
+    }
+}
+
+// MARK: - the remote's keys
+
+/// The remote's keys, read by the client's own request for them (`ScalarClient.remoteKeys`) and pressed by its own
+/// (`sendKey`), on the transport the app sends with. What they say is counts, the keys' names, which are Sony's
+/// and say nothing of a household, power states, seconds and the kind of an answer: never a code, a model, a MAC,
+/// an address or an error as it came. Their commands are in the header, under the remote's keys.
+extension LiveTVTests {
+    /// The keys, asked for with no registration: how many, their names in the television's order, which names
+    /// share a code, and which keys `testSendingAKey` presses only with leave for the power. With `TV_JAR`, asked
+    /// for again with the cookie, and whether the two lists agree, name for name and code for code. Changes
+    /// nothing.
+    func testReadingTheRemoteKeys() async throws {
+        let say = Self.sayAtOnce
+        let bare = try liveClient(MemoryTVCredentials())
+        var listed: [TVRemoteKey]?
+        await byItsKind("the keys with no cookie") { listed = try await bare.remoteKeys() }
+        if let listed { Self.sayingTheKeys(listed, "with no cookie", say) }
+
+        guard try Self.file("TV_JAR") != nil else { return }
+        let jar = try liveJar()
+        guard jar.load()?.cookie != nil else { throw XCTSkip("Nothing is registered in the jar yet.") }
+        let registered = try liveClient(jar)
+        var withTheCookie: [TVRemoteKey]?
+        await byItsKind("the keys with the cookie") {
+            withTheCookie = try await registered.remoteKeys(withTheCookie: true)
+        }
+        guard let withTheCookie else { return }
+        guard let listed else { return Self.sayingTheKeys(withTheCookie, "with the cookie", say) }
+        say("the two lists agree: " + (listed == withTheCookie ? "yes"
+            : "no, \(listed.count) keys with no cookie and \(withTheCookie.count) with it"))
+    }
+
+    /// **Presses one key on the television**, the one `TV_KEY` names, looked up in the list the television gives:
+    /// with the cookie in `TV_JAR`, or with none where `TV_NO_COOKIE=1`. Skipped with nothing sent unless `TV_WRITE`
+    /// is the name of this test (`TVSitting.mayWrite`). A name the television does not list fails the check with
+    /// no key sent, and so does a key that lights or darkens the panel (`RemoteKeyLeave`) unless `TV_ALLOW_POWER=1`
+    /// is given as well, and a television that does not say its power. It says the power before and after, and
+    /// what the key came to by its kind; sent with the cookie, it fails unless the key was accepted.
+    func testSendingAKey() async throws {
+        guard TVSitting.mayWrite(Self.environment("TV_WRITE"), running: #function) else {
+            throw XCTSkip("Set TV_WRITE to the name of this test to let it press a key on the television.")
+        }
+        guard let name = Self.environment("TV_KEY") else {
+            throw XCTSkip("Set TV_KEY to the name of the key to press, as testReadingTheRemoteKeys lists it.")
+        }
+        let bare = Self.environment("TV_NO_COOKIE") == "1"
+        var jar: (any TVCredentialStore)?
+        if try Self.file("TV_JAR") != nil { jar = try liveJar() }
+        guard bare || jar?.load()?.cookie != nil else {
+            throw XCTSkip("Set TV_JAR to a registration to press the key with, or TV_NO_COOKIE=1 to press it with"
+                          + " none.")
+        }
+        let client = try liveClient(jar ?? MemoryTVCredentials())
+        let say = Self.sayAtOnce
+
+        // Asked with no cookie, as the method table says it needs none; with the cookie only where it was turned
+        // down for the registration and there is one to send.
+        let keys: [TVRemoteKey]
+        do {
+            keys = try await client.remoteKeys()
+        } catch let error as ScalarError where error.failure == .needsPairing && client.holdsARegistration {
+            say("the keys with no cookie: \(TVSitting.said(error)); asked again with the cookie")
+            keys = try await Self.sayingItsKind("the keys with the cookie") {
+                try await client.remoteKeys(withTheCookie: true)
+            }
+        } catch {
+            throw TVSitting.Stopped(what: "the keys: \(TVSitting.said(error))")
+        }
+        guard let key = keys.first(where: { $0.name == name }) else {
+            return XCTFail("the television lists no key named \(name): no key was sent")
+        }
+        guard Self.environment("TV_ALLOW_POWER") == "1" || !RemoteKeyLeave.touchesThePower(key, among: keys) else {
+            return XCTFail("\(name) lights or darkens the panel, or shares its code with a key that does:"
+                           + " no key was sent without TV_ALLOW_POWER=1")
+        }
+
+        // A television that does not say its power is pressed nothing on.
+        let power = try await Self.sayingItsKind("the power before it, with no key sent") {
+            try await client.powerStatus()
+        }
+        say("  power before it: \(power)")
+        say("pressing \(name) " + (bare ? "with no cookie" : "with the cookie"))
+        let began = ContinuousClock.now
+        var came = "accepted"
+        var silent = false
+        do {
+            try await client.sendKey(key.code, withTheCookie: !bare)
+        } catch {
+            came = Self.said(ofAKey: error)
+            silent = (error as? any DeviceError)?.failure == .silent
+        }
+        say("\(name): \(came) (\(String(format: "%.2f s", (ContinuousClock.now - began) / .seconds(1))))")
+        // Not after silence, as nothing in these checks is asked after a request that met no answer.
+        if !silent { await Self.sayingPower(of: client, say, "after it") }
+        if !bare { XCTAssertEqual(came, "accepted", "the key was not taken with the cookie") }
+    }
+
+    /// What a key came to, by its kind: the registration wanted for a 401 or a 403, with the status; a refusal
+    /// with its UPnP code; and otherwise as any request's failure is said (`TVSitting.said`).
+    private static func said(ofAKey error: any Error) -> String {
+        switch error as? ScalarError {
+        case .http(let status, _)? where status == 401 || status == 403: "the registration wanted (HTTP \(status))"
+        default: TVSitting.said(error)
+        }
+    }
+
+    /// The keys as `testReadingTheRemoteKeys` says them: their count, their names ten to a line in the
+    /// television's order, the names that share a code, and the keys pressed only with leave for the power.
+    private static func sayingTheKeys(_ keys: [TVRemoteKey], _ how: String, _ say: (String) -> Void) {
+        say("keys listed \(how): \(keys.count)")
+        for start in stride(from: 0, to: keys.count, by: 10) {
+            say("  " + keys[start..<min(start + 10, keys.count)].map(\.name).joined(separator: ", "))
+        }
+        var codes: [String] = []
+        var names: [String: [String]] = [:]
+        for key in keys {
+            if names[key.code] == nil { codes.append(key.code) }
+            names[key.code, default: []].append(key.name)
+        }
+        let shared = codes.compactMap { names[$0].flatMap { $0.count > 1 ? $0.joined(separator: " = ") : nil } }
+        say("names that share a code: " + (shared.isEmpty ? "none" : shared.joined(separator: "; ")))
+        let power = keys.filter { RemoteKeyLeave.touchesThePower($0, among: keys) }.map(\.name)
+        say("pressed only with TV_ALLOW_POWER=1: " + (power.isEmpty ? "none" : power.joined(separator: ", ")))
+    }
+}
+
+/// Which keys of the remote a live check presses only with leave for the power (`TV_ALLOW_POWER=1`): those that
+/// light the panel, darken it or set it to go dark, so that a name typed wrong cannot switch a television on or
+/// off with nobody meaning it to.
+enum RemoteKeyLeave {
+    /// What the name of such a key holds, in any case: `TvPower`, `PowerOff`, `WakeUp`, `Sleep` and `SleepTimer`,
+    /// `PicOff` and `PictureOff`, as one television listed them.
+    static let marks = ["power", "wake", "sleep", "picoff", "pictureoff"]
+
+    /// Whether `key` is such a key: by its name, or by a code it shares with one in `listed`, the list the
+    /// television gave. A television listed `Sleep` with the code of `PowerOff`, so a key under another name can
+    /// do what a power key does.
+    static func touchesThePower(_ key: TVRemoteKey, among listed: [TVRemoteKey]) -> Bool {
+        let marked = { (key: TVRemoteKey) in marks.contains { key.name.lowercased().contains($0) } }
+        return marked(key) || listed.contains { marked($0) && $0.code == key.code }
     }
 }

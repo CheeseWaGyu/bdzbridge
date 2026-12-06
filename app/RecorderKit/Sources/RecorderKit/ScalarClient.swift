@@ -68,6 +68,9 @@ public enum ScalarError: Error, Equatable, Sendable {
     case notATelevision(host: String)
     /// Nothing is registered with the television, so nothing that needs a registration can be asked.
     case notRegistered
+    /// A SOAP fault with a UPnP error code, from the one request that is no JSON-RPC: a key of the remote, sent as
+    /// IRCC (`ScalarClient.sendKey`). The action, and the code the fault carried.
+    case fault(action: String, code: Int)
 
     /// What it means for the rules. Only the codes seen from the methods this app calls are told apart:
     /// 40005 (the television is off where the method needs it on), 41222 (the same programme reserved a second
@@ -75,6 +78,10 @@ public enum ScalarError: Error, Equatable, Sendable {
     /// list). Any other code is not taken for a refusal of the request: an unknown answer holds nothing back for
     /// good. What a create's own codes say of a reservation is read where one is sent (`ScalarClient.refusals`): a
     /// code means that in that method alone.
+    ///
+    /// A UPnP fault is the other way round: whatever its code, the television turned the request down, as a
+    /// recorder's fault with a code is read (`RecorderError.failure`). No television has been seen to answer a
+    /// key so, and no code of it is told apart yet.
     public var failure: DeviceFailure {
         switch self {
         case .transport: .silent
@@ -87,6 +94,7 @@ public enum ScalarError: Error, Equatable, Sendable {
         // The method, in the version asked, is not one the television has: an older one. Every request would get
         // the same answer.
         case .rpc(_, _, 12, _): .deviceCannot(reason: explanation)
+        case .fault: .refused(reason: explanation)
         case .http, .rpc, .unreadable, .notATelevision: .unexpected(explanation)
         }
     }
@@ -102,7 +110,8 @@ public enum ScalarError: Error, Equatable, Sendable {
         case .rpc(_, _, 41020, _): "録画用の USB HDD が見つかりません"
         case .rpc(let method, let version, 12, _):
             "このテレビは、RecBridge が使う方式での\(Self.feature(of: method, version: version))に対応していません"
-        case .rpc(let method, _, let code, _): "テレビがエラーを返しました (\(code): \(method))"
+        case .rpc(let method, _, let code, _), .fault(action: let method, let code):
+            "テレビがエラーを返しました (\(code): \(method))"
         case .unreadable(let method): "テレビの応答を読み取れませんでした (\(method))"
         case .notATelevision(let host): "\(host) はテレビとして応答しませんでした"
         }
@@ -177,6 +186,28 @@ public struct TVStorage: Sendable, Equatable {
     /// The sizes in bytes, the unit the recorder's disks are shown in (`Format.storage`).
     public var freeBytes: Int? { freeMB.map { $0 * Self.bytesPerMB } }
     public var totalBytes: Int? { totalMB.map { $0 * Self.bytesPerMB } }
+}
+
+/// One key of a television's remote, as the television lists it (`ScalarClient.remoteKeys`): its name in the
+/// television's own spelling, as `VolumeUp` or `Num1`, and its IRCC code, the base64 text that pressing it sends
+/// (`ScalarClient.sendKey`). Two names can share a code: a television listed `Enter` with the code of `Num12`, and
+/// `Sleep` with that of `PowerOff`.
+public struct TVRemoteKey: Sendable, Hashable {
+    public var name: String
+    public var code: String
+
+    public init(name: String, code: String) {
+        self.name = name
+        self.code = code
+    }
+
+    /// A row of the list, `{"name", "value"}`; nil for one without both as text that is not empty. A key with no
+    /// code cannot be pressed, and one with no name cannot be offered.
+    init?(_ row: [String: Any]) {
+        guard let name = row["name"] as? String, !name.isEmpty,
+              let code = row["value"] as? String, !code.isEmpty else { return nil }
+        self.init(name: name, code: code)
+    }
 }
 
 /// A value of a television's JSON as it came, for an answer whose fields no reader has been written for yet:
@@ -849,6 +880,86 @@ public actor ScalarClient {
         _ = try await authenticated("avContent", "deleteContent", version: "1.0", params: [["uri": uri]])
     }
 
+    // MARK: - the remote
+
+    /// The keys of the television's remote, in the television's order: `system.getRemoteControllerInfo` 1.0,
+    /// which changes nothing. Its method table says it needs no registration, so it is sent with no cookie; with
+    /// `withTheCookie` it is sent as every request that needs the registration is, for a television that turns
+    /// it down without one. A television answered it both ways, listing the same 152 keys with no cookie as with
+    /// it (2026-12-06).
+    ///
+    /// The result is two things: an object that describes the remote (`bundled`, and a `type` such as
+    /// `IR_REMOTE_BUNDLE_TYPE_RESERVED01`), which nothing here reads, and the list of keys, which is the first
+    /// list in the result. A result with no list in it cannot be read; an empty list is a television that lists
+    /// no keys. A row that is not a key (`TVRemoteKey.init`) is left out, as a row of the reservations is.
+    public func remoteKeys(withTheCookie: Bool = false) async throws -> [TVRemoteKey] {
+        let result = withTheCookie
+            ? try await authenticated("system", "getRemoteControllerInfo", version: "1.0")
+            : try await call("system", "getRemoteControllerInfo", version: "1.0", timeout: nil)
+        guard let rows = (result as? [Any])?.first(where: { $0 is [Any] }) as? [Any] else {
+            throw ScalarError.unreadable(method: "getRemoteControllerInfo")
+        }
+        return rows.compactMap { ($0 as? [String: Any]).flatMap { TVRemoteKey($0) } }
+    }
+
+    /// The service a key is sent to: Sony's IRCC, on the same port as the control API.
+    static let irccService = "urn:schemas-sony-com:service:IRCC:1"
+
+    /// Presses one key of the remote, by its code as the list gave it (`TVRemoteKey.code`): a SOAP `X_SendIRCC`
+    /// with the code as its one argument, `IRCCCode`, posted to `/sony/ircc` with the registration's cookie,
+    /// through the same queue as every other request. Sony's own app sent a key so and was answered with an
+    /// empty `X_SendIRCCResponse`, which is the one answer taken for a key pressed. Nothing is sent a second time
+    /// for silence: the first may have arrived, and a key pressed twice is pressed twice.
+    ///
+    /// What else comes back is read as every request's is: silence as silence; 401, and a 403 after the one
+    /// sending again that a newer cookie gets (`sendingTheCookie`), as the registration wanted; a 503 as busy.
+    /// Then a UPnP fault with its code, at whatever status, as the key turned down (`ScalarError.fault`); any
+    /// other status as that status; and a 200 that is not the action's answer as an answer that cannot be read.
+    public func sendKey(_ code: String) async throws {
+        try await sendKey(code, withTheCookie: true)
+    }
+
+    /// The same, sent with no cookie where `withTheCookie` is false: for measuring what a television answers a
+    /// key sent so, and for nothing else.
+    func sendKey(_ code: String, withTheCookie: Bool) async throws {
+        let response = withTheCookie
+            ? try await sendingTheCookie(asking: "X_SendIRCC") { try await self.ircc(code, cookie: $0) }
+            : try await ircc(code, cookie: nil)
+        try Self.keyPressed(response)
+    }
+
+    /// The request that presses a key: the envelope Sony's example gives, with the headers its own app sent.
+    private func ircc(_ code: String, cookie: String?) async throws -> HTTPResponse {
+        guard let url = RecorderAddress.url(host: host, port: 80, path: "/sony/ircc") else {
+            throw ScalarError.badAddress(host: host)
+        }
+        var headers = ["Content-Type": "text/xml; charset=UTF-8",
+                       "SOAPACTION": "\"\(Self.irccService)#X_SendIRCC\""]
+        if let cookie { headers["Cookie"] = "auth=\(cookie)" }
+        let body = Soap.body(service: Self.irccService, action: "X_SendIRCC", arguments: [("IRCCCode", code)])
+        return try await deliver(HTTPRequest(url: url, method: "POST", headers: headers, body: Data(body.utf8),
+                                             timeout: Self.timeout), asking: "X_SendIRCC")
+    }
+
+    /// Whether `response` is a key pressed, or what it is instead (`sendKey`). The statuses every request is read
+    /// by come first, so that a 401 or a 403 carrying a fault is still the registration wanted. A fault whose code
+    /// is not a number carries no code, and cannot be read.
+    static func keyPressed(_ response: HTTPResponse) throws {
+        let action = "X_SendIRCC"
+        if [401, 403, 503].contains(response.statusCode) {
+            throw ScalarError.http(status: response.statusCode, method: action)
+        }
+        let root = try? XmlNode.parse(response.body)
+        if let written = root.flatMap(Soap.errorCode(in:)) {
+            guard let code = Int(written.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw ScalarError.unreadable(method: action)
+            }
+            throw ScalarError.fault(action: action, code: code)
+        }
+        guard response.statusCode == 200 else { throw ScalarError.http(status: response.statusCode, method: action) }
+        guard root?.firstDescendant(action + "Response") != nil else { throw ScalarError.unreadable(method: action) }
+    }
+
     // MARK: - plumbing
 
     private func call(_ service: String, _ method: String, version: String, params: [Any] = [],
@@ -890,16 +1001,27 @@ public actor ScalarClient {
     /// wanted again; a client still listed gets it without a PIN.
     private func authenticated(_ service: String, _ method: String, version: String, params: [Any] = [],
                                timeout: TimeInterval? = nil) async throws -> Any {
+        let response = try await sendingTheCookie(asking: method) { cookie in
+            try await self.send(service, method, version: version, params: params,
+                                headers: ["Content-Type": "application/json", "Cookie": "auth=\(cookie)"],
+                                timeout: timeout)
+        }
+        return try Self.result(of: response, method: method, version: version)
+    }
+
+    /// What `request` was answered with, sent with the cookie in the store, by the rule `authenticated` states: a
+    /// 403 sent again once with a newer cookie, and a 403 after that thrown as one. With no cookie in the store,
+    /// nothing is sent. Any other answer is handed back for the caller to read, a 401 among them.
+    private func sendingTheCookie(asking method: String,
+                                  _ request: (String) async throws -> HTTPResponse) async throws -> HTTPResponse {
         var sentWith: String?
         for _ in 0..<2 {
             guard let cookie = credentials.load()?.cookie else { throw ScalarError.notRegistered }
             if cookie == sentWith { break }
             sentWith = cookie
-            let response = try await send(service, method, version: version, params: params,
-                                          headers: ["Content-Type": "application/json", "Cookie": "auth=\(cookie)"],
-                                          timeout: timeout)
+            let response = try await request(cookie)
             if response.statusCode == 403 { continue }
-            return try Self.result(of: response, method: method, version: version)
+            return response
         }
         throw ScalarError.http(status: 403, method: method)
     }
@@ -917,8 +1039,14 @@ public actor ScalarClient {
         let body = try JSONSerialization.data(
             withJSONObject: ["method": method, "id": id, "params": params, "version": version] as [String: Any],
             options: [.withoutEscapingSlashes, .sortedKeys])
-        let request = HTTPRequest(url: url, method: "POST", headers: headers, body: body,
-                                  timeout: timeout ?? Self.timeout)
+        return try await deliver(HTTPRequest(url: url, method: "POST", headers: headers, body: body,
+                                             timeout: timeout ?? Self.timeout), asking: method)
+    }
+
+    /// The one way any request goes to the television, JSON-RPC or a key: one at a time through the client's
+    /// queue, never once the client is retired, and with what went wrong on the way read as the client reads it.
+    /// `method` names the request in an error.
+    private func deliver(_ request: HTTPRequest, asking method: String) async throws -> HTTPResponse {
         let transport = self.transport
         let place = self.place
         let response: HTTPResponse

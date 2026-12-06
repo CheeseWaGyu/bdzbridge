@@ -571,3 +571,86 @@ final class DemoTVTests: XCTestCase {
         expectEqual(await tv.presence(), .standby(model: DemoTV.model))
     }
 }
+
+// MARK: - its remote
+
+extension DemoTVTests {
+    /// The keys of Sony's own app's television remote, as a real one was pressed them on 2026-12-06.
+    private static let sonysAppsKeys = [
+        "TvInput", "EPG", "ActionMenu", "Tv", "Up", "Left", "Right", "Down", "Confirm", "Return", "Home", "Mute",
+        "VolumeDown", "VolumeUp", "ChannelDown", "ChannelUp", "Digital", "BSCS", "TvSatellite", "Num1", "Num2", "Num3",
+        "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "Num0", "Num11", "Enter", "Blue", "Red", "Green", "Yellow",
+        "Prev", "Pause", "Stop", "Next", "Rewind", "Play", "Forward", "OneTouchView", "Rec", "Mode3D", "TenKey",
+        "SubTitle", "MediaAudioTrack", "Display", "SyncMenu", "FootballMode", "Help", "Ddata",
+    ]
+
+    /// It lists the 53 keys of Sony's own app's remote and the power key, with no cookie and with one alike, each
+    /// with a code of its own in the shape of Sony's: thirteen bytes, the last of them 3. An older one lists none.
+    func testItListsTheKeysOfSonysAppsRemoteAndItsPowerKey() async throws {
+        let (_, tv) = await television()
+        let bare = try await tv.remoteKeys()
+        let withTheCookie = try await tv.remoteKeys(withTheCookie: true)
+
+        XCTAssertEqual(bare, DemoTV.remoteKeys)
+        XCTAssertEqual(withTheCookie, bare)
+        XCTAssertEqual(bare.count, 54)
+        XCTAssertEqual(Set(bare.map(\.name)), Set(Self.sonysAppsKeys + [TVDriver.powerKey]))
+        XCTAssertEqual(Set(bare.map(\.code)).count, 54, "two keys share a code")
+        for key in bare {
+            let frame = try XCTUnwrap(Data(base64Encoded: key.code), key.name)
+            XCTAssertEqual(frame.count, 13, key.name)
+            XCTAssertEqual(frame.last, 3, key.name)
+        }
+
+        let (_, older) = await television(DemoTV(older: true))
+        let refused = await failure { _ = try await older.remoteKeys() }
+        guard case .deviceCannot? = refused else { return XCTFail("an older one listed keys: \(String(describing: refused))") }
+    }
+
+    /// A key is taken with the cookie it gave and refused with a bare 403 with none, or with one it did not give.
+    /// Its power key turns its power over, from standby and back; another key changes nothing, in standby as well.
+    /// Each is put down by the name its list gives the code, and a code it does not list, put down as `?`, is
+    /// turned down with the invented error.
+    func testAKeyIsTakenWithItsCookieAndThePowerKeyTurnsItsPowerOver() async throws {
+        let (television, tv) = await television()
+        let home = try XCTUnwrap(DemoTV.remoteKeys.first { $0.name == "Home" }).code
+        let power = try XCTUnwrap(DemoTV.remoteKeys.first { $0.name == TVDriver.powerKey }).code
+        expectEqual(await television.power, "standby")
+
+        try await tv.sendKey(home)
+        expectEqual(await television.power, "standby", "a key other than the power key switched it on")
+        try await tv.sendKey(power)
+        expectEqual(await television.power, "active")
+        try await tv.sendKey(power)
+        expectEqual(await television.power, "standby")
+
+        expectEqual(await failure { try await tv.sendKey(home, withTheCookie: false) }, .needsPairing)
+        let stale = ScalarClient(host: Stub.host, transport: television,
+                                 credentials: MemoryTVCredentials(TVCredentials(clientID: "BDBridge:test",
+                                                                                cookie: "stale")))
+        expectEqual(await failure { try await stale.sendKey(power) }, .needsPairing)
+        expectEqual(await television.power, "standby", "a key refused for its cookie switched it on")
+        do {
+            try await tv.sendKey("AAAAAQAAAAEAAAAAAw==")
+            XCTFail("a code it does not list was taken")
+        } catch let error as ScalarError {
+            XCTAssertEqual(error, .fault(action: "X_SendIRCC", code: DemoTV.inventedError))
+        }
+
+        expectEqual(await television.calls, [
+            "X_SendIRCC Home cookie=yes pin=no", "X_SendIRCC TvPower cookie=yes pin=no",
+            "X_SendIRCC TvPower cookie=yes pin=no", "X_SendIRCC Home cookie=no pin=no",
+            "X_SendIRCC TvPower cookie=yes pin=no", "X_SendIRCC ? cookie=yes pin=no",
+        ])
+    }
+
+    /// How a request failed, as the rules read it, or nil when it went through.
+    private func failure(_ request: () async throws -> Void) async -> DeviceFailure? {
+        do {
+            try await request()
+            return nil
+        } catch {
+            return (error as? any DeviceError)?.failure ?? .unexpected("\(error)")
+        }
+    }
+}
