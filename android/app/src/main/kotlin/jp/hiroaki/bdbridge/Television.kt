@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActionScope
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +51,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -86,6 +89,11 @@ fun TVRegisterSheetView(request: TVSheetRequest, close: () -> Unit) {
         // blank for the moment before it is read, the field and the button held meanwhile. What the iOS PIN field
         // shows while empty is its label here.
         Title(sheet?.title.orEmpty())
+        // The keyboard's action key presses the sheet's button when it may be pressed, so that a PIN typed can be sent
+        // from the keyboard; otherwise it puts the keyboard away, as it did.
+        val pressFromKeyboard: KeyboardActionScope.() -> Unit = {
+            if (sheet != null && !sheet.pressHeld) handle.press() else defaultKeyboardAction(ImeAction.Done)
+        }
         Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(value = host ?: request.host, onValueChange = {
                 host = it
@@ -93,14 +101,18 @@ fun TVRegisterSheetView(request: TVSheetRequest, close: () -> Unit) {
             }, label = { Text(words.hostLabel) }, placeholder = { Text(words.hostPlaceholder) },
                 singleLine = true, enabled = sheet != null && !sheet.addressHeld,
                 supportingText = { Text(words.hostNote) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false,
+                                                  imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = pressFromKeyboard),
                 modifier = Modifier.fillMaxWidth())
             if (sheet?.askingForPIN == true) {
                 val pin by handle.pinField.text.collectAsState()
                 OutlinedTextField(value = pin, onValueChange = { handle.pinField.type(it) },
                                   label = { Text(words.pinPlaceholder) }, singleLine = true,
                                   supportingText = { Text(sheet.pinNote) },
-                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword,
+                                                                    imeAction = ImeAction.Done),
+                                  keyboardActions = KeyboardActions(onDone = pressFromKeyboard),
                                   modifier = Modifier.fillMaxWidth())
             }
             if (sheet != null && sheet.turnedAway.isNotEmpty()) {
@@ -136,7 +148,11 @@ fun HelperRegisterSheetView(key: Long, close: () -> Unit) {
                 code = it
                 handle?.typeCode(it)
             }, label = { Text(words.codePlaceholder) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    // As on the television's sheet: the button's press when it may be pressed, else the keyboard away.
+                    if (sheet != null && !sheet.pressHeld) handle.press() else defaultKeyboardAction(ImeAction.Done)
+                }),
                 modifier = Modifier.fillMaxWidth())
             Footnote(words.codeNote)
             Footnote(words.instructionsNote)

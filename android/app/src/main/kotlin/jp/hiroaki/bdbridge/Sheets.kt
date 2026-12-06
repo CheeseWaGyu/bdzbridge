@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -163,7 +164,11 @@ internal fun HeldSheet(held: Boolean, done: Boolean, close: () -> Unit, content:
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!holding) close() }, sheetState = state) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
+        // The keyboard's padding comes before the scroll, so that it shrinks the scroll's viewport and everything on the
+        // sheet can be scrolled to above the keyboard; the window is edge-to-edge and nothing resizes by itself. It is
+        // also before the navigation bar's, which it then finds consumed: with the keyboard up the bar is under it, and
+        // padded again it would leave a gap of the bar's height.
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).navigationBarsPadding()) {
             content()
         }
     }
