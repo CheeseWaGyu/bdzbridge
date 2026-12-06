@@ -718,6 +718,28 @@ final class RecorderHost: RecorderLinkHost {
         return await recorderDriver.powerOn()
     }
 
+    // MARK: - the remote
+
+    /// A key of the recorder's remote (`RecorderDriver.press`). What it came to, for the remote to say.
+    func press(_ key: RecorderRemoteKey) async -> Pressed {
+        await model?.start()
+        guard let recorderDriver else { return .notDone(RecorderDriver.notConnected) }
+        return await recorderDriver.press(key)
+    }
+
+    /// The recorder switched on and then a key pressed, once the reader has said yes to switching it on
+    /// (`RecorderDriver.switchOnAndPress`). What it came to, for the remote to say.
+    func switchOnAndPress(_ key: RecorderRemoteKey) async -> Pressed {
+        await model?.start()
+        guard let recorderDriver else { return .notDone(RecorderDriver.notConnected) }
+        return await recorderDriver.switchOnAndPress(key)
+    }
+
+    /// The recorder's power, read quietly (`RecorderDriver.power`): nil for no clear answer.
+    func power() async -> DevicePower? {
+        await recorderDriver?.power()
+    }
+
     // MARK: - the recorder's own keyword conditions (おまかせ・まる録)
 
     func loadRecorderRules() async {

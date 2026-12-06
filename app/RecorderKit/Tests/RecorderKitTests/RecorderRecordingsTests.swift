@@ -2738,6 +2738,96 @@ extension RecorderRecordingsTests {
         XCTAssertEqual(refusedWorld.problem, refusal.explanation)
         XCTAssertFalse(refused.link?.session.unreachable == true, "a refusal lost the recorder")
     }
+
+    // MARK: the power, read quietly
+
+    /// The power read for a screen, by what `X_GetPlayStatus` says: on for `PowerOn`, standby for anything else it
+    /// says; nil for a refusal and for an answer that says nothing of the power. One request each, the recorder not
+    /// made sure of first, no line put up, and the line an earlier failure left kept as it was.
+    func testThePowerIsReadQuietly() async throws {
+        let unsaid = Stub.soap(Self.status, result: "<status><playstatus>Stopped</playstatus></status>")
+        let (world, driver, recorder) = try await Self.playing([
+            Self.status: [Self.isOn, Self.inStandby, Stub.fault("501"), unsaid],
+        ])
+        let begun = world.begun.count
+
+        expectEqual(await driver.power(), .on)
+        expectEqual(await driver.power(), .standby)
+        expectEqual(await driver.power(), nil, "a refusal was taken for an answer")
+        expectEqual(await driver.power(), nil, "an answer with no power in it was taken for one")
+
+        expectEqual(await recorder.actions, Array(repeating: Self.status, count: 4))
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [], "a line went up for a quiet read")
+        XCTAssertEqual(world.problem, Self.left, "a quiet read wrote the line, or cleared it")
+        XCTAssertFalse(driver.link?.session.unreachable == true, "a refusal lost the recorder")
+    }
+
+    /// Silence on the quiet read is nil and nothing more: the recorder is not lost, nothing is said, and a key
+    /// pressed after it is read for as ever.
+    func testSilenceOnTheQuietReadLosesNobodyAndSaysNothing() async throws {
+        let (world, driver, recorder) = try await Self.playing([Self.key: [Self.taken]], silentTo: [Self.status])
+        let begun = world.begun.count
+
+        expectEqual(await driver.power(), nil)
+
+        XCTAssertEqual(world.problem, Self.left, "silence on a quiet read was said")
+        XCTAssertFalse(driver.link?.session.unreachable == true, "silence on a quiet read lost the recorder")
+        XCTAssertTrue(driver.link?.session.connected == true)
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [])
+        expectEqual(await recorder.actions, [Self.status], "the quiet read was sent again, or a check made first")
+    }
+
+    /// Nothing is read where nothing may be sent: with no link; a recorder known to be away; a reconnect's client
+    /// that has not heard which recorder answers it; a check that heard something else in its place. Nil, and
+    /// nothing sent or said. Nor is an answer kept that came once the recorder it was asked of had been let go of.
+    func testThePowerIsNotReadWhereNothingMayBeSentNorKeptAcrossALetGo() async throws {
+        let alone = RecorderDriver(wakingLimit: 0.05, wakingInterval: .milliseconds(10), busyRetryDelay: 0...0)
+        expectEqual(await alone.power(), nil)
+
+        let (world, driver, recorder) = try await Self.playing([Self.status: [Self.isOn]])
+        let link = try XCTUnwrap(driver.link)
+        await recorder.beBusyWhenAskedWhoItIs()
+        _ = await link.ensureUp(evenIfRecent: true)
+        XCTAssertTrue(link.checksAgain, "the check was meant to hear something else than the recorder")
+        await recorder.forget()
+        world.problem = Self.left
+        expectEqual(await driver.power(), nil, "read after a check that heard something else")
+        await link.connect()
+        XCTAssertFalse(link.clientIsAttached, "the reconnect's client was meant not to have heard who answers")
+        await recorder.forget()
+        world.problem = Self.left
+        expectEqual(await driver.power(), nil, "read on a client that has not heard which recorder answers")
+        link.lost()
+        expectEqual(await driver.power(), nil, "read of a recorder known to be away")
+        expectEqual(await recorder.actions, [], "something was sent where nothing may be")
+        XCTAssertEqual(world.problem, Self.left)
+
+        let (_, letGo, heldRecorder) = try await Self.playing([Self.status: [Self.isOn], Self.key: [Self.taken]])
+        let letGoLink = try XCTUnwrap(letGo.link)
+        await heldRecorder.holdTheNext(Self.status)
+        let read = Task { await letGo.power() }
+        try await heldRecorder.whenHeld()
+        letGoLink.forgetTheDevice()
+        await heldRecorder.letGo()
+        expectEqual(await read.value, nil, "an answer across a let-go was kept")
+    }
+
+    /// What the quiet read says is what a key pressed after it goes by: on, the key goes with no read of its own
+    /// first; in standby, the window ends, and the next key is read for, and not sent.
+    func testTheQuietReadStartsAndEndsTheWindowAKeyGoesBy() async throws {
+        let (_, driver, recorder) = try await Self.playing([
+            Self.status: [Self.isOn, Self.inStandby], Self.key: [Self.taken],
+        ])
+
+        expectEqual(await driver.power(), .on)
+        expectEqual(await driver.press(.home), .pressed)
+        expectEqual(await recorder.actions, [Self.status, Self.key], "a key after a read that said on read again")
+
+        expectEqual(await driver.power(), .standby)
+        expectEqual(await driver.press(.home), .inStandby)
+        expectEqual(await recorder.actions, [Self.status, Self.key, Self.status, Self.status],
+                    "a key after a read that said standby went by the window")
+    }
 }
 
 /// What a test's own tasks and closures noted, for a test that sets something going and looks afterwards at

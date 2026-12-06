@@ -69,6 +69,10 @@ public enum DefaultsKey {
     /// 既定の録画モード in the settings. The name the sheets used to write, so a mode picked in an earlier
     /// version is where it starts. See `DefaultQuality`.
     public static let defaultQuality = "defaultQuality"
+    /// The device the reader last turned the remote to (`DeviceSlot.rawValue`), which a remote opens on while that
+    /// device is still among those it offers. Neither read nor written in the demo, which keeps its own in memory
+    /// (`AppModel.lastRemoteDevice`).
+    static let remoteDevice = "remoteDevice"
 
     // MARK: - set only from the command line, for the screenshots and for checking a screen in a simulator
 

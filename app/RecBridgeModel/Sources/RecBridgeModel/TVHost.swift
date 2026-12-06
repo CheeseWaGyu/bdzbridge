@@ -156,6 +156,20 @@ final class TVHost: LinkHost {
     /// What a run over recordings asks of the television (`BulkRuns`), and the list it walks.
     var runDriver: (any RunDriver)? { driver }
 
+    // MARK: - its remote
+
+    /// A key of the television's remote (`TVDriver.press`). What it came to, for the remote to say.
+    func press(_ key: TVRemoteKey) async -> Pressed {
+        await model?.start()
+        guard let driver else { return .notDone(TVDriver.notConnected) }
+        return await driver.press(key)
+    }
+
+    /// The television's power, read quietly (`TVDriver.power`): nil for no clear answer.
+    func power() async -> DevicePower? {
+        await driver?.power()
+    }
+
     // MARK: - what the link tells the app
 
     /// On the app's one list, marked as the television's. From a host the app has let go of the line goes on
