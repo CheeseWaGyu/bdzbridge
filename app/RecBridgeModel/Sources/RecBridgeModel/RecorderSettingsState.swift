@@ -15,10 +15,14 @@ public final class RecorderSettingsState {
     public var typedHost = ""
 
     /// The MAC field, as typed. Kept as the reader types rather than on the return key, because the next thing they do
-    /// is tap the connect button, and a MAC that was only half committed cannot wake anything.
+    /// is tap the connect button, and a MAC that was only half committed cannot wake anything. Not when the field is
+    /// following the model (`macMoved`).
     public var typedMac = "" {
-        didSet { if typedMac != oldValue { macTyped() } }
+        didSet { if typedMac != oldValue, !following { macTyped() } }
     }
+    /// Set while the field is set to the model's MAC: the model's MAC is not the reader's typing, and handed back to
+    /// the model as typed, none would forget every MAC kept, and another would be written down as the reader's.
+    @ObservationIgnored private var following = false
 
     public init(model: AppModel) {
         self.model = model
@@ -39,14 +43,18 @@ public final class RecorderSettingsState {
 
     /// The model's MAC has changed, and the field follows it: ending the demo can leave none. A half-typed MAC is left
     /// alone, since it is no MAC and so already agrees with none. Told as the screen first appears as well, which is
-    /// how the field starts at the saved MAC.
+    /// how the field starts at the saved MAC. The field alone changes: what the model holds is not handed back to it
+    /// as typed.
     public func macMoved() {
-        if WakeOnLan.normalise(typedMac) != model.mac { typedMac = model.mac ?? "" }
+        guard WakeOnLan.normalise(typedMac) != model.mac else { return }
+        following = true
+        typedMac = model.mac ?? ""
+        following = false
     }
 
     private func macTyped() {
         let typed = typedMac.trimmingCharacters(in: .whitespaces)
-        if typed.isEmpty { model.forgetMac() } else { model.remember(mac: typed) }
+        if typed.isEmpty { model.forgetMac() } else { model.remember(typedMac: typed) }
     }
 
     // MARK: - what the screen shows

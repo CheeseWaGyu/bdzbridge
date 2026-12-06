@@ -286,4 +286,99 @@ extension WhichRecorderTests {
             XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), wireless, way)
         }
     }
+
+    /// A recorder known by its wireless MAC alone, its wired one never read as one, keeps it through the demo,
+    /// launched in or entered: with no wired MAC from before the demo, its end forgets the demo's MAC and leaves the
+    /// wireless one, which the session takes up again. It stays as the settings' field, there since the demo,
+    /// follows the model's MAC to none.
+    func testTheDemoKeepsAWirelessMACKeptAlone() async throws {
+        let wireless = "f8:4e:17:00:00:0a"
+        for way in ["entered", "launched in"] {
+            let bench = try aBench()
+            bench.defaults.set(wireless, forKey: DefaultsKey.recorderWirelessMac)
+            let model: AppModel
+            if way == "entered" {
+                model = try await connected(bench, at: [Bench.host: NamedRecorder(1)])
+                XCTAssertEqual(model.session.macsToWake, [wireless], "set up wrong")
+                await model.enterDemo()
+            } else {
+                try await bench.cacheAGuide()
+                DemoData.turnOn(realHost: Bench.host, realMac: nil, in: bench.defaults)
+                model = bench.model(recorders: [Bench.host: NamedRecorder(1)])
+                await model.start()
+            }
+            try await untilConnected(model, "the demo did not start: \(way)")
+            let settings = RecorderSettingsState(model: model)
+            settings.appeared()
+            settings.macMoved()
+            XCTAssertEqual(settings.typedMac, DemoRecorder.mac, way)
+
+            await model.leaveDemo()
+            try await untilConnected(model, "the real recorder did not come back: \(way)")
+
+            XCTAssertEqual(model.session.macsToWake, [wireless], "the demo's end lost the wireless MAC: \(way)")
+            XCTAssertNil(bench.defaults.string(forKey: DefaultsKey.recorderMac), way)
+            XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), wireless,
+                           "the demo's end took the wireless MAC from the runs with no screen: \(way)")
+
+            settings.macMoved()
+            XCTAssertEqual(settings.typedMac, "", way)
+            XCTAssertEqual(model.session.macsToWake, [wireless],
+                           "the field following the model to none forgot the wireless MAC: \(way)")
+            XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), wireless,
+                           "the field following the model to none took the wireless MAC away: \(way)")
+        }
+    }
+
+    /// A phone updated while in the demo from a version that wrote the demo's MAC where the real recorder's is
+    /// kept: the real wired MAC is only in what the demo was turned on with. Leaving the demo puts the real one back,
+    /// in the session and in the defaults, and the wireless MAC comes back beside it.
+    func testADemoLeftAfterAnUpdateGivesBackTheRealMACsAndNotTheDemos() async throws {
+        let bench = try aBench()
+        try await bench.cacheAGuide()
+        let wireless = "f8:4e:17:00:00:0a"
+        DemoData.turnOn(realHost: Bench.host, realMac: Self.firstsMAC, in: bench.defaults)
+        bench.keep(mac: DemoRecorder.mac)
+        bench.defaults.set(wireless, forKey: DefaultsKey.recorderWirelessMac)
+        let model = bench.model(recorders: [Bench.host: NamedRecorder(1)])
+        await model.start()
+        try await untilConnected(model, "the demo did not start")
+        XCTAssertTrue(model.demo, "set up wrong")
+
+        await model.leaveDemo()
+        try await untilConnected(model, "the real recorder did not come back")
+
+        XCTAssertEqual(model.session.macsToWake, [Self.firstsMAC, wireless], "the demo's MAC stood for the real one")
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderMac), Self.firstsMAC,
+                       "the runs with no screen would wake the demo's MAC")
+        XCTAssertEqual(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac), wireless)
+    }
+
+    /// A recorder chosen from inside the demo: the demo's end brings both the real recorder's MACs back, the
+    /// wireless one with the wired one, and the chosen recorder, answering as another, has both go, neither being
+    /// its own.
+    func testARecorderChosenInTheDemoHasTheMACsFromBeforeGoWhenItIsAnother() async throws {
+        let bench = try aBench()
+        bench.keep(mac: Self.firstsMAC)
+        let wireless = "f8:4e:17:00:00:0a"
+        bench.defaults.set(wireless, forKey: DefaultsKey.recorderWirelessMac)
+        let second = NamedRecorder(2)
+        let model = try await connected(bench, at: [Bench.host: NamedRecorder(1), Bench.otherHost: second])
+        await model.enterDemo()
+        try await untilConnected(model, "the demo did not start")
+
+        await second.hold()
+        let choosing = Task { await model.adopt(host: Bench.otherHost) }
+        try await until("the chosen recorder was never asked") { await second.asked("description.xml") > 0 }
+        XCTAssertFalse(model.demo)
+        XCTAssertEqual(model.session.macsToWake, [Self.firstsMAC, wireless],
+                       "the MACs from before the demo did not come back with its end")
+        await second.letGo()
+        await choosing.value
+        try await untilTakenUp(model, 2)
+
+        XCTAssertEqual(model.session.macsToWake, [], "a packet would go on waking the recorder from before the demo")
+        XCTAssertNil(bench.defaults.string(forKey: DefaultsKey.recorderMac))
+        XCTAssertNil(bench.defaults.string(forKey: DefaultsKey.recorderWirelessMac))
+    }
 }

@@ -164,6 +164,23 @@ final class NoScreenEntryTests: XCTestCase {
         }
     }
 
+    /// A MAC kept as both the wired and the wireless one is sent one packet, as the screens send it
+    /// (`SessionState.macsToWake`).
+    func testTheSameMACKeptTwiceIsSentOnePacket() async throws {
+        let (bench, recorder, _) = try await connectedHome()
+        try await GuideStore(path: bench.guidePath).queue(waiting("朝の番組", startingIn: 120, programme: 4321))
+        var (surroundings, _, _) = handedIn(bench, recorder: recorder)
+        bench.defaults.set(WhichRecorderTests.firstsMAC, forKey: DefaultsKey.recorderMac)
+        bench.defaults.set(WhichRecorderTests.firstsMAC, forKey: DefaultsKey.recorderWirelessMac)
+        let packets = Packets()
+        surroundings.sendPacket = { packets.send($0, for: $1) }
+
+        let sending = await BackgroundWork.sendWaiting(in: surroundings)
+
+        guard case .sent = sending else { return XCTFail("not sent: \(sending)") }
+        XCTAssertEqual(packets.all, ["\(WhichRecorderTests.firstsMAC) for \(Bench.host)"])
+    }
+
     // MARK: - the Shortcuts action's sending
 
     /// The Shortcuts action's sending posts in the order the app's notifications rely on, and keeps after it:

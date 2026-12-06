@@ -21,8 +21,10 @@ public enum DefaultsKey {
     static let recorderMacHost = "recorderMacHost"
     /// Its wireless MAC, which it is woken at as well, being on Wi-Fi for all the app can tell (issue #185). Read
     /// from the recorder at each attach, never typed, and left alone in the demo; an attach that reads none
-    /// leaves it. Gone with the MAC above, when another recorder answers, and when the reader types another wired
-    /// MAC. See `RecorderHost.keepWirelessMAC`.
+    /// leaves it. Gone with the MAC above, when a recorder answers that is recognised as another, by the session or
+    /// by the cache's owner -- one first heard over a cache of no owner cannot be told from the last -- and when the
+    /// reader types a wired MAC other than the one kept. It stays where no wired MAC is kept, a recorder being known
+    /// by it alone. See `RecorderHost.keepWirelessMAC`.
     static let recorderWirelessMac = "recorderWirelessMac"
     /// Whether it gives a guide, as it said of itself (`RecorderDescription.epgCapable`): written either way at
     /// every attach that takes a recorder up (`RecorderHost.keepWhetherItGivesAGuide`), so that one that gives a

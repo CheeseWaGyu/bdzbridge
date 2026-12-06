@@ -76,7 +76,7 @@ public final class SessionState {
     /// which of them it is on the network by, and one on Wi-Fi wakes only to this one (issue #185). Read from the
     /// recorder alone (`remember(wirelessMac:)`), never typed, and never used to tell one recorder from another.
     /// An answer of none leaves it; it goes when the caller says it is no longer this recorder's
-    /// (`forgetWirelessMac`, `forgetMac`).
+    /// (`forgetWirelessMac`, `forgetMac`), and stays when the wired one alone goes (`forgetWiredMac`).
     public private(set) var wirelessMac: String?
     /// Where the device was last tried, and whether the phone has been elsewhere since (`LinkState`).
     public private(set) var link = LinkState()
@@ -320,9 +320,11 @@ public final class SessionState {
     /// Keeps the wireless MAC a recorder reported, in the place of the one kept. An answer of none -- an empty one
     /// or none at all, as from a recorder with no Wi-Fi, the all-zero or all-ones one, which is nobody's, or
     /// anything that is not a MAC -- is ignored rather than kept, as a half-typed MAC is (`remember(mac:)`): a
-    /// recorder can answer none for a while, and the one kept is the recorder's own by the time it is asked, the
-    /// caller having forgotten one read beside another recorder's (`forgetWirelessMac`). Returns whether it was
-    /// kept. Kept here only: writing it down for the next launch is the caller's.
+    /// recorder can answer none for a while. The one kept is taken for the recorder's own: the caller forgets one
+    /// read beside another recorder's when it recognises another (`forgetWirelessMac`), which it can only where the
+    /// device or the cache it knows says who the last one was -- a recorder first heard over a cache of no owner
+    /// cannot be told from the last, and a wireless MAC kept then stays until another is reported. Returns whether
+    /// it was kept. Kept here only: writing it down for the next launch is the caller's.
     @discardableResult
     public func remember(wirelessMac text: String) -> Bool {
         guard let normalised = WakeOnLan.normalise(text),
@@ -344,6 +346,13 @@ public final class SessionState {
     /// none.
     public func forgetWirelessMac() {
         wirelessMac = nil
+    }
+
+    /// Forgets the wired MAC alone, and leaves the wireless one, which a recorder known by it alone is still woken
+    /// at: for a caller with no wired MAC for the recorder in play and its wireless one still, as the demo ends with
+    /// none kept from before it.
+    public func forgetWiredMac() {
+        mac = nil
     }
 
     /// Another device is in play, or may be: the reader has pointed the app at another address, or the demo

@@ -44,8 +44,8 @@ extension AppModel {
     ///
     /// The wired MAC comes back from what the demo was turned on with (`DemoData.turnOff`) rather than from the
     /// defaults, where an earlier version wrote the demo's own, and is written down again; with none from before,
-    /// the MACs are forgotten, the wireless one with them. The wireless MAC, which the demo leaves in the defaults,
-    /// is taken up from there.
+    /// the wired MAC is forgotten alone. The wireless MAC, which the demo leaves in the defaults, is taken up from
+    /// there either way: a recorder may be known by it alone (`RecorderHost.takeUpTheMACsKept`).
     ///
     /// The demo's television goes first, whole: its link, which would otherwise stand where the real one's is
     /// made below, then the television, what it was registered with and a registration of it under way. What
@@ -60,8 +60,7 @@ extension AppModel {
         demo = false
         demoRecorder = nil
         if let folder = try? surroundings.folder() { Storage.removeDemoGuide(in: folder) }
-        if let mac = before.mac { recorderHost.remember(mac: mac) } else { forgetMac() }
-        recorderHost.takeUpTheWirelessMACKept()
+        recorderHost.takeUpTheMACsKept(wired: before.mac)
         // The real television, when one is saved, comes back with the real recorder.
         makeTVLink()
         if let tv { Task { await tv.connect() } }
@@ -83,7 +82,7 @@ extension AppModel {
     /// In the demo this is the way out of it as well: the demo ends, its guide with it, and the recorder from
     /// before it is not put back, since the reader has just said which one they want. (Left on, the choice
     /// went to the invented recorder, and was lost when the demo ended.) The MACs from before do come back,
-    /// until a recorder that is not theirs answers (`RecorderDriver.attach`). Not for the invented recorder
+    /// until a recorder recognised as another answers (`RecorderDriver.settle`). Not for the invented recorder
     /// itself, which the demo's search finds: chosen, the demo goes on and it is connected to as 再接続 does.
     /// Ended, the app would be left pointing at an invented address through the real transport.
     ///

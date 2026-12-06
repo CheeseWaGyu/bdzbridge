@@ -494,7 +494,7 @@ final class SessionStateTests: XCTestCase {
     /// A recorder's wireless MAC is kept beside the other, and none for an empty one, the all-zero one or anything
     /// that is not a MAC, which leaves one kept as it was: a recorder can answer none for a while. Another one
     /// reported takes its place. The packet goes to both, the other first and the same one once; either is enough
-    /// to wake by. Forgetting the wireless MAC leaves the other, and forgetting the MAC forgets both.
+    /// to wake by. Forgetting either MAC alone leaves the other, and forgetting the MAC forgets both.
     func testTheWirelessMACIsKeptBesideTheOther() {
         let session = SessionState(mac: "f8:4e:17:00:00:01")
         let nones = ["", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "not a mac"]
@@ -517,6 +517,11 @@ final class SessionStateTests: XCTestCase {
         XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01"])
 
         XCTAssertTrue(session.remember(wirelessMac: "f8:4e:17:00:00:02"))
+        session.forgetWiredMac()
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:02"], "the wireless MAC went with the wired one alone")
+        XCTAssertTrue(session.canWake)
+
+        XCTAssertTrue(session.remember(mac: "f8:4e:17:00:00:01"))
         session.forgetMac()
         XCTAssertNil(session.mac)
         XCTAssertNil(session.wirelessMac)

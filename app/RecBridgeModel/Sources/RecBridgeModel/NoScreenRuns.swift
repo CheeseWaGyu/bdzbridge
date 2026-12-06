@@ -289,7 +289,7 @@ public enum BackgroundWork {
     /// that hands none, nothing of it is done and nothing comes to `Telling.kept`. `givesTheGuide` is handed on
     /// as well: whether the recorder is the device this home's guide is fetched from, which the entry says
     /// (`guideSource(in:)`), and whoever else asks says too.
-    public static func refresh(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
+    static func refresh(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
                                sendingPacketsBy send: @escaping PacketSending = packetOnTheLAN,
                                givesTheGuide: Bool, telling: Telling,
                                told: @escaping @Sendable () -> ToldOnce = { ToldOnce() },
@@ -343,7 +343,7 @@ public enum BackgroundWork {
     /// its withdrawal, and what to keep. The two are handed to `tell` inside the queue's turn, which is where the
     /// entry posts and keeps them; whether there is anything to tell is the driver's
     /// (`RecorderDriver.sendWithNoScreen`).
-    public static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
+    static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
                                    sendingPacketsBy send: @escaping PacketSending = packetOnTheLAN,
                                    told: @escaping @Sendable () -> ToldOnce, nextRun: Date?, now: Date = Date(),
                                    tell: @escaping @Sendable (NoScreenSending, NoScreenTold) async -> Void) async
@@ -364,23 +364,24 @@ public enum BackgroundWork {
     }
 
     /// How a magic packet goes to one MAC for the recorder at an address, and whether it went out.
-    public typealias PacketSending = @Sendable (_ mac: String, _ host: String) -> Bool
+    typealias PacketSending = @Sendable (_ mac: String, _ host: String) -> Bool
 
     /// The packet onto the LAN, to the addresses the recorder at `host` is reached by: how the app's runs send it
     /// (`NoScreenSurroundings.sendPacket`).
-    public static let packetOnTheLAN: PacketSending = { mac, host in
+    static let packetOnTheLAN: PacketSending = { mac, host in
         WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host)) > 0
     }
 
     /// The magic packet for the recorder the client asks, to each MAC the app wrote down the last time it
     /// reached it -- the wired one and the wireless one, since it does not say which it is on the network by --
-    /// each sent by `send`, and whether one went out: without a MAC there is nothing to send and nothing to wait
-    /// for. It goes before the first probe (`RecorderDriver.reachWithNoScreen`), which saves five seconds the
-    /// Shortcuts action can ill afford: how long the system lets it run in the background is not published.
+    /// each sent by `send`, one packet to a MAC kept as both as the screens send it (`SessionState.macsToWake`), and
+    /// whether one went out: without a MAC there is nothing to send and nothing to wait for. It goes before the
+    /// first probe (`RecorderDriver.reachWithNoScreen`), which saves five seconds the Shortcuts action can ill
+    /// afford: how long the system lets it run in the background is not published.
     private static func packet(for client: RecorderClient, macs: [String?],
                                sentBy send: @escaping PacketSending) -> @Sendable () -> Bool {
         let host = client.host
-        let macs = macs.compactMap { $0 }
+        let macs = macs.compactMap { $0 }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         return { macs.reduce(false) { went, mac in send(mac, host) || went } }
     }
 
