@@ -214,7 +214,8 @@ AllVideoTuners ─ VideoTuner00「地上デジタル」/ VideoTuner01「BSデジ
 - `X_GetLiveChList` の `SkipChannel` — `0` `1` `*` 空 `true` `false` すべて 0 件でしたが、**レコーダーが待機中で
   ライブが無い状態での測定**なので結論になりません。電源が入っているときに再測定が必要。
 - `X_InputRemoteKey` の `RemoteKey` — **総当たりしていません。** ボタンを押す操作なので読み取り専用の枠を
-  出ます。キャプチャか、公式アプリの挙動からしか埋まりません（PC 版は呼んでいないので、スマホ版だけが手がかり）。
+  出ます。スマホ版の公式アプリが送る名前は記録しました（`xsrs-api.md` の「リモコンのキー」）。それ以外の名前と、
+  待機中の答えは未検証です。
 - `X_GetRecordScheduleFileSize`、`X_HDLnkGetRecordContainerID`、`X_ConvertItemId` 以外の `Elements` 引数、
   および書き込み系（`CreateObject`、`X_CreateNextRecordSchedule`、`X_RegisterRemoteDevice`）— 未検証。
   `X_CreatePrefRecSetting` 系の 3 つは確定しました（`xsrs-api.md`）。

@@ -370,7 +370,7 @@ LAN から作った条件は、本体の画面でもそのまま条件として�
 | `X_GetFirmwareVersion` | `version` |
 | `X_PowerControl(Operation)` | `on` で電源オン（`PowerOn`、`On` は 803） |
 | `X_GetLiveChList(BroadcastType, SkipChannel)` | チャンネル（service_id）の `_` 区切り一覧。BroadcastType は 2/3/4 |
-| `X_InputRemoteKey(RemoteKey)` | リモコンキー送信。確認済みのキー名: `BACK`, `CH_UP`, `PROGRAM_LIST`, `TITLE_INFO` |
+| `X_InputRemoteKey(RemoteKey)` | リモコンのキーを 1 つ押す。キーの名前は下の「リモコンのキー」 |
 | `X_GetTitleDetail(Id)` / `X_GetTitleInfo(TitleID)` | 録画済みタイトルの番組内容 / チャプター情報 |
 | `X_GetMediaInfo(recordDestinationID)` | 録画先 1 つの様子（下記）。本体の HDD のバイト単位の残容量は ContentDirectory の `X_HDLnkGetRecordDestinationInfo(RecordDestinationID)` が `availableCapacity` で返す（何を渡しても本体の HDD の値）。そこの `totalCapacity` は 4 TB の機種で 4000 × 1024³ バイトと返り、使用中が全容量を超えるので、全容量は `X_GetMediaInfo(HDD)` の `total` を使う（測） |
 | `X_PlayControlTitle(TitleID, Operation, Position)` | レコーダーに接続したテレビで再生。Operation は小文字の `play` / `pause` / `stop`（`pause` は再送で再生に戻るトグル。`resume` は 803）。`play` に Position を付けても先頭から始まる。ネットワークスタンバイ中は 880 |
@@ -378,6 +378,55 @@ LAN から作った条件は、本体の画面でもそのまま条件として�
 エラーコード: 401 Invalid Action、402 Invalid Args（形式不正）、501/701 該当なし、803/820 アクション失敗。
 持っていない条件の削除（`X_DeletePrefRecSetting`）は 892（上の「おまかせ・まる録」）。
 実測した一覧は `upnp/service-sweep.md` にあります。
+
+### リモコンのキー（`X_InputRemoteKey`）
+
+`RemoteKey` に入れる名前は、機器の記述（`upnp/X_PvrControl.xml`）には書かれていません。下の表は、ソニーの公式
+アプリ（Video & TV SideView）のレコーダー用リモコンのボタンを 1 回ずつ押して、送られた名前を記録したものです
+（2026-12-06、BDZ-FBT4100）。電源のキーを除いて、電源が入っている状態で押し、どれも 200 で受け付けられました。
+
+| 名前 | ボタン |
+|---|---|
+| `HOME` | ホーム |
+| `PROGRAM_LIST` | 番組表 |
+| `TITLE_INFO` | 番組説明 |
+| `DISPLAY` | 画面表示 |
+| `UP` `DOWN` `LEFT` `RIGHT` | 上下左右 |
+| `EXEC` | 決定 |
+| `BACK` | 戻る |
+| `TOOL` | オプション |
+| `CH_UP` `CH_DOWN` | チャンネルの＋と− |
+| `D` | d ボタン（データ放送） |
+| `CLEAR` | 削除 |
+| `DTRR` `BS` `CS` `BSCS4K` | 地デジ、BS、CS、4K |
+| `BS_10KEY` | 10 キー（チャンネルを 3 桁の数字で入力する） |
+| `10KEY_1` 〜 `10KEY_9`、`10KEY_0`、`10KEY_11`、`10KEY_12` | 数字の 1〜9、10、11、12 |
+| `BLUE` `RED` `GREEN` `YELLOW` | 青、赤、緑、黄 |
+| `PREV` `NEXT` | 前、次 |
+| `REPLAY` `SKIP` | 少し戻る、少し送る |
+| `FR` `PLAY` `FF` | 早戻し、再生、早送り |
+| `REC` | 録画 |
+| `PAUSE` `PLAY_STOP` | 一時停止、停止 |
+| `MARK` | チャプター書込み |
+| `AUDIO_SELECT` `CAPTION_SELECT` | 音声切換、字幕 |
+| `DVD_MENU` | ポップアップ／メニュー |
+| `OPEN_CLOSE` | トレイの開閉 |
+| `INPUT_SELECT` | 入力切換 |
+| `POWER` | 電源（入っているレコーダーを切る） |
+
+公式アプリの送り方から分かったこと:
+
+- `POWER` は、電源が入っているレコーダーを切ります。HDMI でつないだテレビは、一緒には消えませんでした。
+- 公式アプリは、待機中のレコーダーにはキーを送りません。ボタンを押すと、まず `X_GetPlayStatus` で電源の状態を
+  読みます。待機中なら「電源を入れますか？」と尋ね、OK なら `X_PowerControl` の `on` を送り、`X_GetPlayStatus`
+  で確かめてから、押したボタンのキーを送ります（OK から約 2 秒後）。レコーダーはそのキーを受け付けました。
+
+分かっていないこと:
+
+- 待機中のレコーダーが、キーに何を返すか。公式アプリが送らないので、見ていません。
+- 表に無い名前に、何を返すか。ボタンを押す操作なので、総当たりはしていません。
+
+本ソフトのサーバーはキーを送りません。iOS と Android のアプリの扱いは、`porting.md` の「リモコン」にあります。
 
 ### USB HDD（`X_GetMediaInfo`）
 
