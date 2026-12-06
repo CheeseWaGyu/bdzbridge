@@ -885,8 +885,8 @@ public actor ScalarClient {
     /// The keys of the television's remote, in the television's order: `system.getRemoteControllerInfo` 1.0,
     /// which changes nothing. Its method table says it needs no registration, so it is sent with no cookie; with
     /// `withTheCookie` it is sent as every request that needs the registration is, for a television that turns
-    /// it down without one. Only that has been seen answered: with the cookie, by a television that listed 152
-    /// keys.
+    /// it down without one. A television answered it both ways, listing the same 152 keys with no cookie as with
+    /// it (2026-12-06).
     ///
     /// The result is two things: an object that describes the remote (`bundled`, and a `type` such as
     /// `IR_REMOTE_BUNDLE_TYPE_RESERVED01`), which nothing here reads, and the list of keys, which is the first

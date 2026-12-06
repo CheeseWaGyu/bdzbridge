@@ -10,6 +10,15 @@ import RecorderKit
 /// running it cannot change what the box is going to record. Compare the printed numbers with the same figures
 /// from the Python server to see that both implementations agree. With RECORDER_MAC set as well, each test wakes
 /// the recorder first (`LiveWaking`).
+///
+/// One check presses a key of the recorder's remote, the one RECORDER_KEY names, once, with the owner at the
+/// television the recorder is wired to (`testSendingAKey`, which says the rest):
+///
+///     RECORDER_HOST=192.0.2.63 RECORDER_WRITE=1 RECORDER_KEY=HOME \
+///         swift test --filter LiveRecorderTests/testSendingAKey
+///
+/// POWER, which switches a recorder that is on off, is pressed only with RECORDER_ALLOW_POWER=1 on the command line
+/// as well.
 final class LiveRecorderTests: XCTestCase {
     /// When the recorder answered the wake made for this test, if one was.
     private var answeredTheWake: ContinuousClock.Instant?
@@ -1403,5 +1412,75 @@ extension LiveRecorderTests {
         let others = status.keys.filter { $0 != "powerstatus" && $0 != "playstatus" }.sorted()
         return "powerstatus \(status["powerstatus"] ?? "-"), playstatus \(status["playstatus"] ?? "-")"
             + (others.isEmpty ? "" : ", also \(others.joined(separator: " "))")
+    }
+}
+
+// MARK: - the remote's keys
+
+extension LiveRecorderTests {
+    /// **Presses one key of the recorder's remote**, the one RECORDER_KEY names, once, by the client's own request
+    /// for it (`RecorderClient.sendKey`) and on the transport the app sends with. Skipped with nothing sent unless
+    /// RECORDER_WRITE=1 is set and RECORDER_KEY names a key. The owner is at the television the recorder is wired
+    /// to, which the recorder may light, and watches what the key does there.
+    ///
+    /// The name is one of the 53 Sony's own app was seen to send (`RecorderRemoteKey.all`), such as `HOME` or
+    /// `10KEY_1`: any other fails the check with no key sent, as does POWER, which switches a recorder that is on
+    /// off, unless RECORDER_ALLOW_POWER=1 is given as well, so that a name typed wrong cannot switch the recorder
+    /// off with nobody meaning it to.
+    ///
+    /// It reads the power first (`X_GetPlayStatus`), and a recorder that does not say it is pressed nothing. The
+    /// key goes whatever the power, unlike the app's, so that what a recorder in network standby answers a key can
+    /// be seen. It says the power before, what the key came to by its kind -- taken, standby (880), turned down with
+    /// its code, busy, no answer -- with the seconds it took, and the power two seconds after, though not after
+    /// silence: nothing in these checks is asked after a request that met no answer. It prints states, codes and
+    /// seconds alone, and fails unless the key was taken.
+    func testSendingAKey() async throws {
+        let client = try liveClient()
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["RECORDER_WRITE"] == "1" else {
+            throw XCTSkip("set RECORDER_WRITE=1 to let this press a key on the recorder")
+        }
+        guard let name = environment["RECORDER_KEY"], !name.isEmpty else {
+            throw XCTSkip("set RECORDER_KEY to the name of the key to press, such as HOME")
+        }
+        guard let key = RecorderRemoteKey.all.first(where: { $0.name == name }) else {
+            return XCTFail("\(name) is not a key Sony's app was seen to send: no key was sent")
+        }
+        guard key != .power || environment["RECORDER_ALLOW_POWER"] == "1" else {
+            return XCTFail("POWER switches a recorder that is on off: no key was sent without RECORDER_ALLOW_POWER=1")
+        }
+
+        let before = try await Self.byItsCode("the power before it, with no key sent") { try await client.playStatus() }
+        print("before it: \(Self.playState(before))")
+        let began = ContinuousClock.now
+        var came = "taken"
+        var silent = false
+        do {
+            try await client.sendKey(key)
+        } catch {
+            came = Self.said(ofAKey: error)
+            silent = (error as? RecorderError)?.failure == .silent
+        }
+        print("\(name): \(came) (\(String(format: "%.2f s", (ContinuousClock.now - began) / .seconds(1))))")
+        if !silent {
+            try? await Task.sleep(for: .seconds(2))
+            do {
+                print("two seconds after it: \(Self.playState(try await client.playStatus()))")
+            } catch {
+                print("two seconds after it: \(Self.code(error))")
+            }
+        }
+        XCTAssertEqual(came, "taken", "the key was not taken")
+    }
+
+    /// What a key came to, by its kind: standby for an 880, busy, no answer, and otherwise a refusal by its code
+    /// (`code`).
+    private static func said(ofAKey error: any Error) -> String {
+        switch (error as? RecorderError)?.failure {
+        case .needsPower?: "standby (880)"
+        case .busy?: "busy (503)"
+        case .silent?: "no answer"
+        default: code(error)
+        }
     }
 }

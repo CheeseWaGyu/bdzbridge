@@ -292,7 +292,7 @@ extension TVDriver {
 
     /// Why nothing that needs the registration can be asked now, for a door to say: the registration it wants, or
     /// that the app is not connected.
-    private var whyCannotBeAsked: String {
+    var whyCannotBeAsked: String {
         facts.needsPairing ? ScalarError.notRegistered.explanation : whyNotConnected
     }
 

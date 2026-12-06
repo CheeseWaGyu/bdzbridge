@@ -30,6 +30,14 @@ import Foundation
 /// for the slot's criteria, as a real recorder lists them. Made without it, as the tests make it, it answers
 /// the slot with nothing, which is a home with no USB disk.
 ///
+/// It has a power, which it starts with on and says as a real one says it (`X_GetPlayStatus`): the remote's
+/// power key switches it to network standby, and `X_PowerControl` with `on` switches it on. It takes the keys of
+/// its remote by the names Sony's own app was seen to send (`RecorderRemoteKey.all`), and remembers each it
+/// took (`keysPressed`). Two of its answers were not seen of a real one and are taken: a name it does not know is
+/// refused with 803, which a real one answers a value outside an argument's vocabulary with
+/// (docs/upnp/service-sweep.md); and in standby a key is refused with 880, which a real one answers a play with
+/// there, as this one answers a play too.
+///
 /// It is an actor because the app's client sends from wherever it likes, and this holds state.
 public actor DemoRecorder: HTTPTransport {
     public static let host = "192.0.2.63"          // reserved for documentation (RFC 5737): never a real host
@@ -50,6 +58,10 @@ public actor DemoRecorder: HTTPTransport {
     /// How long each answer takes: the demo's pace, which the app gives it, nothing in a test unless it needs the
     /// moment between a request and its answer.
     private let delay: Duration
+    /// Whether it is on, rather than in network standby.
+    public private(set) var isOn = true
+    /// The keys of the remote it took, by their names, in the order it took them.
+    public private(set) var keysPressed: [String] = []
 
     /// It starts with its lists full -- the reservations, the recordings and the keyword conditions the demo
     /// shows -- since the demo and every test that makes one take it as it is; `DemoTV` starts with nothing it
@@ -141,9 +153,22 @@ public actor DemoRecorder: HTTPTransport {
                         + "<wirelessMacAddress></wirelessMacAddress>"
                         + "<ipAddress>\(DemoRecorder.host)</ipAddress><useDhcp>1</useDhcp></network>")
         case "X_GetPlayStatus":
-            return soap(result: "<status><playStatus>stop</playStatus></status>")
+            return soap(result: "<status><powerstatus>\(isOn ? "PowerOn" : "PowerInternalOn")</powerstatus>"
+                        + "<playstatus>Stopped</playstatus></status>")
         case "X_PowerControl":
+            // `on` alone, as a real one takes it: `PowerOn` and `On` were refused with 803.
+            guard argument("Operation") == "on" else { return fault(803) }
+            isOn = true
             return soap(result: "<power><powerstatus>on</powerstatus></power>")
+        case "X_InputRemoteKey":
+            let name = argument("RemoteKey")
+            guard RecorderRemoteKey.all.contains(where: { $0.name == name }) else { return fault(803) }
+            guard isOn else { return fault(880) }
+            if name == RecorderRemoteKey.power.name { isOn = false }
+            keysPressed.append(name)
+            return soap(inner: "")
+        case "X_PlayControlTitle" where !isOn:
+            return fault(880)
         case "X_GetMediaInfo" where usbDisk && destination == RecorderDisk.usbID:
             return soap(result: DemoRecorder.wrap(["<name>\(DemoRecorder.usbName)</name><mount>1</mount>"
                 + "<remain>\(usbFreeMB)</remain><total>\(DemoRecorder.usbTotalMB)</total>"
@@ -204,6 +229,15 @@ public actor DemoRecorder: HTTPTransport {
         let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
             + "<s:Body><u:Response xmlns:u=\"\(Upnp.xsrsService)\">\(inner)</u:Response></s:Body></s:Envelope>"
         return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+    }
+
+    /// A request turned down, as a real one turns one down: HTTP 500 and a SOAP fault carrying the UPnP code.
+    private func fault(_ code: Int) -> HTTPResponse {
+        let body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+            + "<s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail>"
+            + "<UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>\(code)</errorCode></UPnPError>"
+            + "</detail></s:Fault></s:Body></s:Envelope>"
+        return HTTPResponse(statusCode: 500, body: Data(body.utf8))
     }
 }
 

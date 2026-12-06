@@ -11,9 +11,10 @@ import Foundation
 /// phone's queue (`sendWhatWaits`, `resend`) and deleting a row of it (`deleteWaiting`), deleting and changing
 /// one (`cancel`, `update`), what a new one would clash with (`conflicts`), and making one, or keeping it on the
 /// phone when the recorder cannot be asked (`reserve`) -- the steps, and what each hands back for the app to
-/// keep. Its recordings, playback and power are in `RecorderRecordings.swift`, its own keyword conditions in
-/// `RecorderConditions.swift`, its side of a run over many recordings in `RecorderRuns.swift`, and the guide
-/// fetched by hand and at a connect in `RecorderGuide.swift`, beside this.
+/// keep. Its recordings, playback and power are in `RecorderRecordings.swift`, the keys of its remote in
+/// `RecorderRemote.swift`, its own keyword conditions in `RecorderConditions.swift`, its side of a run over many
+/// recordings in `RecorderRuns.swift`, and the guide fetched by hand and at a connect in `RecorderGuide.swift`,
+/// beside this.
 @MainActor
 public final class RecorderDriver: LinkDriver {
     /// The link holds the driver, so weak; it is set once, as the link is made. Each operation asked of the
@@ -22,9 +23,9 @@ public final class RecorderDriver: LinkDriver {
     /// again, a delete, a change and a reservation, and the slot's settling and what it came to. The clash check
     /// goes through on the link's check and its silence (`ensureUp`, `lost`), as it did in the app, and so does
     /// a recording's details; the check before a reservation is read for its reason (`check`). The recordings',
-    /// playback's, the power's and the keyword conditions' operations go through on the same parts, each as
-    /// `DeviceLink.run` makes one (`asked`), and so does the guide's refresh, which says its own silence
-    /// (`refreshGuide`).
+    /// playback's, the power's, the remote's keys' and the keyword conditions' operations go through on the same
+    /// parts, each as `DeviceLink.run` makes one (`asked`), and so does the guide's refresh, which says its own
+    /// silence (`refreshGuide`).
     public weak var link: DeviceLink?
     /// Written on each reservation that was waiting when another recorder took the place of the one it was made
     /// for (`GuideStore.claim`): `heldForAnotherRecorder`, unless a test gives a sentence of its own.
@@ -34,9 +35,15 @@ public final class RecorderDriver: LinkDriver {
     private let wakingInterval: Duration
     /// How long a client waits before sending again what the recorder answered 503 (`RecorderClient`).
     private let busyRetryDelay: ClosedRange<Double>
-    /// How long a play waits for a recorder it has turned on, and how often it asks meanwhile (`play`).
+    /// How long a play waits for a recorder it has turned on, and how often it asks meanwhile (`play`), as a key
+    /// that turns it on does (`press`).
     let powerOnLimit: TimeInterval
     let powerOnInterval: Duration
+    /// How long the recorder, once heard to be on, is taken to be on still before a key of the remote
+    /// (`LinkRules.powerKnownFor`), and when it was last heard so, under which count of recorders let go of
+    /// (`DeviceLink.generation`): nil while it is not known to be on (`RecorderRemote.swift`).
+    let powerKnownFor: TimeInterval
+    var heardOnAt: (at: Date, generation: Int)?
     /// The read of the reservations that is out, with the count of recorders let go of it was asked under
     /// (`DeviceLink.generation`) and the client the link held then, which whoever asks under the same count, the
     /// link holding the same client, meanwhile waits for; and how many reads have been begun, which tells the
@@ -49,18 +56,20 @@ public final class RecorderDriver: LinkDriver {
     var listReadsBegun = 0
 
     /// The reason written on the rows held for another recorder, the waking's limit and interval, the pause
-    /// before a 503 is sent again, and how long and how often a play waits for the recorder's power, are given
-    /// only by the tests, which have no seconds to wait.
+    /// before a 503 is sent again, how long and how often a play waits for the recorder's power, and how long the
+    /// power once heard is taken as known, are given only by the tests, which have no seconds to wait.
     public init(holdingTheQueueWith reason: String = RecorderDriver.heldForAnotherRecorder,
                 wakingLimit: TimeInterval = Waking.screenLimit,
                 wakingInterval: Duration = .seconds(1), busyRetryDelay: ClosedRange<Double> = 0.5...1,
-                powerOnLimit: TimeInterval = RecorderClient.powerOnLimit, powerOnInterval: Duration = .seconds(1)) {
+                powerOnLimit: TimeInterval = RecorderClient.powerOnLimit, powerOnInterval: Duration = .seconds(1),
+                powerKnownFor: TimeInterval = LinkRules.powerKnownFor) {
         heldWith = reason
         self.wakingLimit = wakingLimit
         self.wakingInterval = wakingInterval
         self.busyRetryDelay = busyRetryDelay
         self.powerOnLimit = powerOnLimit
         self.powerOnInterval = powerOnInterval
+        self.powerKnownFor = powerKnownFor
     }
 
     /// Short: a recorder that has left the network says nothing rather than refuse, and a patient timeout is

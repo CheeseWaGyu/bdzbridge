@@ -748,7 +748,8 @@ final class TVReservationTests: XCTestCase {
 
         XCTAssertTrue(link.session.connected, model.problem(for: .tv) ?? "no reason given")
         expectEqual(Array(await television.calls.dropFirst(calls.count)).map { $0.components(separatedBy: " ")[0] },
-                    ["getSystemSupportedFunction", "getInterfaceInformation", "getStorageList", "getScheduleList"])
+                    ["getSystemSupportedFunction", "getInterfaceInformation", "getRemoteControllerInfo", "getStorageList",
+                     "getScheduleList"])
         XCTAssertEqual(host.reservations.map(\.id), ["recording.43", "recording.42", "recording.41"])
         XCTAssertNil(model.problem(for: .tv))
         XCTAssertNil(host.staleSince, "the list just read from a television connected to again is said to be old")

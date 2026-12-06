@@ -453,6 +453,9 @@ extension RecorderDriver {
     /// (`whyNot(playing:usb:)`) is turned away first, nothing sent, the offer left as it was and the recorder and the
     /// television not turned on for it, and is asked again of the slot once the recorder has been made sure of
     /// (`waitForTheDisk`). A pause and a stop go whatever the row: they are about what is on the television.
+    ///
+    /// A play, a pause or a stop the recorder took says that it is on, which a key of the remote pressed soon
+    /// after goes by (`heardOn`).
     @discardableResult
     public func play(_ title: RecordedTitle, _ operation: String) async -> Altered {
         guard let link else { return .notDone(Self.notConnected) }
@@ -474,6 +477,7 @@ extension RecorderDriver {
                 } else {
                     try await client.playControl(titleID: title.id, operation: operation)
                 }
+                self.heardOn(link, since: began)
             } catch let error as any DeviceError where error.failure == .needsPower {
                 if !link.letGo(since: began) { link.session.powerNeeded(true) }
                 throw error
@@ -484,11 +488,9 @@ extension RecorderDriver {
 
     /// A play, turning a recorder in network standby on first, in the steps the recorder's client offers, so
     /// that what is asked between them is the driver's. Only an 880 turns it on: the power state is not asked
-    /// first, which would be one request more on every play of a recorder that is already on, and the demo's
-    /// recorder does not report one. Once it is told to come on, `X_GetPlayStatus` is asked every
-    /// `powerOnInterval` until `powerstatus` says `PowerOn`, and the play is sent again; after `powerOnLimit` it
-    /// is sent regardless, and the 880 of a recorder still in standby is thrown. The line, when there is one,
-    /// says the seconds waited so far, each time round.
+    /// first, which would be one request more on every play of a recorder that is already on. Once it has been
+    /// told to come on, the play is sent again as soon as it says it is on, or when the wait for it is over
+    /// whatever it says then (`turnOn`), and the 880 of a recorder still in standby is thrown.
     ///
     /// The power-on and the play after the wait go only to the recorder the play began with, and only while it
     /// may be written to: let go of since `began` -- another has described itself during the wait -- or heard
@@ -500,6 +502,20 @@ extension RecorderDriver {
             try await client.playControl(titleID: title.id, operation: "play")
             return
         } catch let error as any DeviceError where error.failure == .needsPower {}
+        _ = try await turnOn(client, link, since: began, line: line)
+        try mayGoOn(link, since: began)
+        try await client.playControl(titleID: title.id, operation: "play")
+    }
+
+    /// Tells the recorder to come on and waits for it, as a play does and a key of the remote that turns it on
+    /// (`RecorderRemote.swift`): `X_PowerControl` with `on`, then `X_GetPlayStatus` asked every `powerOnInterval`
+    /// until `powerstatus` says `PowerOn`, for `powerOnLimit` at most. Whether it said so by then; and once it
+    /// has, it is heard to be on (`heardOn`). The line, when there is one, says the seconds waited so far, each
+    /// time round (`poweringOnLine`).
+    ///
+    /// Sent only to the recorder the operation began with, and only while it may be written to (`mayGoOn`).
+    func turnOn(_ client: RecorderClient, _ link: DeviceLink, since began: Int,
+                line: Activities.Token?) async throws -> Bool {
         try mayGoOn(link, since: began)
         try await client.powerOn()
         let started = Date()
@@ -507,15 +523,21 @@ extension RecorderDriver {
             let waited = Int(Date().timeIntervalSince(started))
             if let line { link.owner?.updateActivity(line, to: Self.poweringOnLine(waited)) }
             try await Task.sleep(for: powerOnInterval)
-            if try await client.playStatus()["powerstatus"] == "PowerOn" { break }
+            if try await client.playStatus()["powerstatus"] == Self.powerOnStatus {
+                heardOn(link, since: began)
+                return true
+            }
         }
-        try mayGoOn(link, since: began)
-        try await client.playControl(titleID: title.id, operation: "play")
+        return false
     }
+
+    /// What `X_GetPlayStatus` says in `powerstatus` of a recorder that is on: `PowerInternalOn` is network
+    /// standby (docs/xsrs-api.md).
+    nonisolated static let powerOnStatus = "PowerOn"
 
     /// Throws why nothing more is to be sent for an operation that began at `began`, part way through: the
     /// recorder let go of since, or not to be written to now.
-    private func mayGoOn(_ link: DeviceLink, since began: Int) throws {
+    func mayGoOn(_ link: DeviceLink, since began: Int) throws {
         guard !link.letGo(since: began) else { throw TurnedAway(why: whyLetGo(on: link)) }
         guard link.mayBeSent else { throw TurnedAway(why: whyNotSent(on: link)) }
     }

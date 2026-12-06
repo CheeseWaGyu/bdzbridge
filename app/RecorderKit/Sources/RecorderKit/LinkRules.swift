@@ -52,6 +52,12 @@ public enum LinkRules {
     /// glance at something else and back would send a magic packet each time.
     public static let freshAnswer: TimeInterval = 60
 
+    /// How long a device last heard to be on is taken to be on still, before a key of its remote is pressed
+    /// (`RecorderDriver.press`, `TVDriver.press`): within it the key goes with no read of the power first, so that
+    /// keys pressed in a row are not each one request more. Short, since the power can be changed meanwhile with
+    /// the device's own remote, and nothing says so.
+    public static let powerKnownFor: TimeInterval = 10
+
     /// The looks at the network that follow a report of it, as pauses in seconds, over the half minute an
     /// address can take to arrive: the report comes as soon as the path can be used, before the phone has
     /// its address on it, and nothing more is said when the address arrives.

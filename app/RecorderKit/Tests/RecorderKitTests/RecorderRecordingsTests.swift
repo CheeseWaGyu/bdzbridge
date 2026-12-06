@@ -198,8 +198,7 @@ final class RecorderRecordingsTests: XCTestCase {
                       "the seconds said, \(waited), are not those waited: the play took \(took)")
     }
 
-    /// A recorder that is on plays at once, and nothing about power is sent or asked: that is the usual case,
-    /// and the demo's recorder does not report its power state at all.
+    /// A recorder that is on plays at once, and nothing about power is sent or asked: that is the usual case.
     func testPlayingOnARecorderThatIsOnSendsOnlyThePlay() async throws {
         let (world, driver, recorder) = try await Self.playing([
             "X_PlayControlTitle": [Stub.soap("X_PlayControlTitle")],
@@ -2321,15 +2320,17 @@ final class RecorderRecordingsTests: XCTestCase {
     /// A link of the test's own to a recorder at the bench's address that says who it is and answers each
     /// action as `answers` says, and those of `silentTo` not at all (`PlayingRecorder`), connected a moment ago,
     /// with the world it reaches and an earlier failure's line left. The driver asks every `interval` for up to
-    /// `limit` while a play waits for the recorder's power. The recorder has put down nothing yet.
+    /// `limit` while a play waits for the recorder's power, and takes the recorder heard to be on as on for
+    /// `knownFor` before a key of the remote. The recorder has put down nothing yet.
     private static func playing(_ answers: [String: [HTTPResponse]], silentTo silent: Set<String> = [],
-                                limit: TimeInterval = 30, interval: Duration = .milliseconds(1)) async throws
+                                limit: TimeInterval = 30, interval: Duration = .milliseconds(1),
+                                knownFor: TimeInterval = LinkRules.powerKnownFor) async throws
         -> (LinkWorld, RecorderDriver, PlayingRecorder) {
         let world = LinkWorld()
         let recorder = try PlayingRecorder(answers, silentTo: silent, udn: DeviceLinkTests.udn)
         world.devices[Stub.host] = recorder
         let driver = RecorderDriver(wakingLimit: 0.05, wakingInterval: .milliseconds(10), busyRetryDelay: 0...0,
-                                    powerOnLimit: limit, powerOnInterval: interval)
+                                    powerOnLimit: limit, powerOnInterval: interval, powerKnownFor: knownFor)
         let link = DeviceLink(host: Stub.host, session: SessionState(mac: nil), driver: driver,
                               environment: world.environment)
         link.owner = world
@@ -2551,6 +2552,191 @@ final class RecorderRecordingsTests: XCTestCase {
             "X_GetPrefRecSettingList", result: list)))
         let rules = try await client.recorderRules()
         return try XCTUnwrap(rules.first, "the vectors list no condition")
+    }
+}
+
+// MARK: - the remote's keys
+
+/// The keys of the recorder's remote, pressed through the driver as Sony's own app presses them: the power known
+/// first, by a read or by what the recorder said within the window; no key to a recorder that is not on, and no
+/// switching it on for one; the power key, which switches a recorder that is on off and one that is not on; and
+/// the key the reader said yes to switching the recorder on for.
+extension RecorderRecordingsTests {
+    /// What `X_GetPlayStatus` says of a recorder that is on, and of one in network standby; and a key taken.
+    private static let isOn = Stub.soap("X_GetPlayStatus", result: playStatus("PowerOn"))
+    private static let inStandby = Stub.soap("X_GetPlayStatus", result: playStatus("PowerInternalOn"))
+    private static let taken = Stub.soap("X_InputRemoteKey")
+    private static let key = "X_InputRemoteKey", status = "X_GetPlayStatus", power = "X_PowerControl"
+    /// The line while the recorder is switched on, and the line the wait for it says, with the seconds.
+    private static let turningOn = "電源を入れています"
+
+    /// The key sent in each request for a key that `recorder` was asked, by its name.
+    private static func keysSent(to recorder: PlayingRecorder) async -> [String] {
+        let sent = zip(await recorder.actions, await recorder.bodies).filter { $0.0 == key }
+        return sent.compactMap { (try? XmlNode.parse(Data($0.1.utf8)))?.firstDescendantText("RemoteKey") }
+    }
+
+    /// A key goes once the recorder has said it is on, and the keys after it, within the window, go with no read
+    /// first: one request a key. No line goes up for a key, and a key taken clears what an earlier failure left.
+    /// With no window, each key is read for first; and a play the recorder took says it is on as well.
+    func testAKeyGoesOnceTheRecorderSaysItIsOnAndKeysInARowAreNotEachReadFirst() async throws {
+        let (world, driver, recorder) = try await Self.playing([Self.status: [Self.isOn], Self.key: [Self.taken]])
+        let begun = world.begun.count
+
+        expectEqual(await driver.press(.guide), .pressed)
+        expectEqual(await driver.press(.down), .pressed)
+        expectEqual(await driver.press(.confirm), .pressed)
+
+        expectEqual(await recorder.actions, [Self.status, Self.key, Self.key, Self.key])
+        expectEqual(await Self.keysSent(to: recorder), ["PROGRAM_LIST", "DOWN", "EXEC"])
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [], "a line went up for a key")
+        XCTAssertNil(world.problem, "a key taken left the line an earlier failure left")
+
+        let (_, every, readEachTime) = try await Self.playing([Self.status: [Self.isOn], Self.key: [Self.taken]],
+                                                               knownFor: 0)
+        expectEqual(await every.press(.guide), .pressed)
+        expectEqual(await every.press(.down), .pressed)
+        expectEqual(await readEachTime.actions, [Self.status, Self.key, Self.status, Self.key],
+                    "with no window, a key went with no read of the power before it")
+
+        let (_, played, playedTo) = try await Self.playing([
+            "X_PlayControlTitle": [Stub.soap("X_PlayControlTitle")], Self.key: [Self.taken],
+        ])
+        expectEqual(await played.play(try await Self.titles().idle, "pause"), .done(saying: nil))
+        expectEqual(await played.press(.stop), .pressed)
+        expectEqual(await playedTo.actions, ["X_PlayControlTitle", Self.key], "a pause taken did not say it was on")
+    }
+
+    /// A recorder that says it is in standby is sent no key and is not switched on: the result says it is in
+    /// standby, for the screen to ask. So too a key the recorder answers 880, after which it is not known to be
+    /// on, and the next key is read for again.
+    func testARecorderNotOnIsSentNoKeyAndNotSwitchedOn() async throws {
+        let (world, driver, recorder) = try await Self.playing([
+            Self.status: [Self.inStandby], Self.key: [Self.taken], Self.power: [Self.poweredOn],
+        ])
+        let begun = world.begun.count
+
+        expectEqual(await driver.press(.home), .inStandby)
+
+        expectEqual(await recorder.actions, [Self.status], "a key was sent, or the recorder switched on")
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [])
+
+        let (_, refused, refusing) = try await Self.playing([
+            Self.status: [Self.isOn], Self.key: [Stub.fault("880"), Self.taken],
+        ])
+        expectEqual(await refused.press(.home), .inStandby)
+        expectEqual(await refused.press(.home), .pressed)
+        expectEqual(await refusing.actions, [Self.status, Self.key, Self.status, Self.key],
+                    "a recorder that answered 880 was taken to be on still")
+    }
+
+    /// The power key goes to a recorder that is on, which it switches off, and after it the recorder is not
+    /// known to be on: the next key is read for. To one that is not on, by the read or by an 880 to the key, it
+    /// switches the recorder on as a play does -- `X_PowerControl`, and the wait under the power's line -- sends no
+    /// key, and says it was switched on; the offer to switch it on goes, and a key after it goes with no read.
+    func testThePowerKeySwitchesARecorderThatIsOnOffAndOneThatIsNotOn() async throws {
+        let (_, driver, recorder) = try await Self.playing([Self.status: [Self.isOn], Self.key: [Self.taken]])
+        expectEqual(await driver.press(.home), .pressed)
+        expectEqual(await driver.press(.power), .pressed)
+        expectEqual(await driver.press(.home), .pressed)
+        expectEqual(await recorder.actions, [Self.status, Self.key, Self.key, Self.status, Self.key],
+                    "the recorder was taken to be on after its power key")
+        expectEqual(await Self.keysSent(to: recorder), ["HOME", "POWER", "HOME"])
+
+        let (world, off, offRecorder) = try await Self.playing([
+            Self.status: [Self.inStandby, Self.inStandby, Self.isOn], Self.power: [Self.poweredOn],
+            Self.key: [Self.taken],
+        ])
+        let link = try XCTUnwrap(off.link)
+        link.session.powerNeeded(true)
+        let begun = world.begun.count
+        expectEqual(await off.press(.power), .switchedOn)
+        expectEqual(await offRecorder.actions, [Self.status, Self.power, Self.status, Self.status])
+        let bodies = await offRecorder.bodies
+        XCTAssertTrue(bodies[1].contains("<Operation>on</Operation>"), bodies[1])
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [Self.turningOn])
+        XCTAssertEqual(world.updated, ["レコーダーの電源を入れています（0 秒）", "レコーダーの電源を入れています（0 秒）"])
+        XCTAssertFalse(link.session.needsPower, "the offer to switch the recorder on stayed")
+        expectEqual(await off.press(.home), .pressed)
+        expectEqual(await offRecorder.actions.dropFirst(4), [Self.key], "the recorder switched on was read again")
+
+        let (_, refused, refusing) = try await Self.playing([
+            Self.status: [Self.isOn], Self.key: [Stub.fault("880")], Self.power: [Self.poweredOn],
+        ])
+        expectEqual(await refused.press(.power), .switchedOn)
+        expectEqual(await refusing.actions, [Self.status, Self.key, Self.power, Self.status])
+    }
+
+    /// Switched on and then pressed, as the screen asks once the reader has said yes: `X_PowerControl`, the wait
+    /// under the power's line, and the key once the recorder says it is on. One that has not said so by the end
+    /// of the wait is sent no key, and is in standby still; and the power key is not sent after the recorder has
+    /// come on, which would switch it off again.
+    func testSwitchedOnAndThenPressedTheKeyGoesOnlyOnceTheRecorderSaysItIsOn() async throws {
+        let (world, driver, recorder) = try await Self.playing([
+            Self.power: [Self.poweredOn], Self.status: [Self.inStandby, Self.isOn], Self.key: [Self.taken],
+        ])
+        let begun = world.begun.count
+        expectEqual(await driver.switchOnAndPress(.home), .pressed)
+        expectEqual(await recorder.actions, [Self.power, Self.status, Self.status, Self.key])
+        expectEqual(await Self.keysSent(to: recorder), ["HOME"])
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [Self.turningOn])
+
+        let (_, never, neverOn) = try await Self.playing([
+            Self.power: [Self.poweredOn], Self.status: [Self.inStandby], Self.key: [Self.taken],
+        ], limit: 0.05, interval: .milliseconds(5))
+        expectEqual(await never.switchOnAndPress(.home), .inStandby)
+        let actions = await neverOn.actions
+        XCTAssertFalse(actions.contains(Self.key), "a key went to a recorder that never said it was on")
+        XCTAssertEqual(actions.filter { $0 == Self.power }.count, 1)
+
+        let (_, powered, poweredRecorder) = try await Self.playing([
+            Self.power: [Self.poweredOn], Self.status: [Self.isOn], Self.key: [Self.taken],
+        ])
+        expectEqual(await powered.switchOnAndPress(.power), .switchedOn)
+        expectEqual(await poweredRecorder.actions, [Self.power, Self.status], "the power key was sent after it came on")
+    }
+
+    /// Turned away at the door -- no link, a recorder known to be away -- nothing is sent, no line goes up, the
+    /// line an earlier failure left stays, and the result says that the app is not connected. Silence on the read
+    /// of the power is a read's, nothing having been sent; silence on the key may be a key that arrived, said in
+    /// the playback's sentence; and a refusal is said in the recorder's words. Each loses the recorder, or not,
+    /// as the link says it.
+    func testWhatAKeyTurnedAwayOrUnansweredComesTo() async throws {
+        let alone = RecorderDriver(wakingLimit: 0.05, wakingInterval: .milliseconds(10), busyRetryDelay: 0...0)
+        expectEqual(await alone.press(.home), .notDone(RecorderDriver.notConnected))
+        expectEqual(await alone.switchOnAndPress(.home), .notDone(RecorderDriver.notConnected))
+
+        let (world, driver, link) = try Self.linked()
+        await link.connect()
+        XCTAssertTrue(link.session.connected, world.problem ?? "no reason given")
+        link.lost()
+        world.events = []
+        world.problem = Self.left
+        let begun = world.begun.count
+        expectEqual(await driver.press(.home), .notDone(RecorderDriver.notConnected))
+        expectEqual(await driver.switchOnAndPress(.home), .notDone(RecorderDriver.notConnected))
+        XCTAssertEqual(world.events, [], "something was asked, sent or told of a recorder known to be away")
+        XCTAssertEqual(Array(world.begun.dropFirst(begun)), [])
+        XCTAssertEqual(world.problem, Self.left)
+
+        let (readWorld, unread, _) = try await Self.playing([Self.key: [Self.taken]], silentTo: [Self.status])
+        expectEqual(await unread.press(.home), .notDone(unread.noAnswerLine))
+        XCTAssertEqual(readWorld.problem, unread.noAnswerLine)
+        XCTAssertTrue(unread.link?.session.unreachable == true, "silence on the read did not lose the recorder")
+
+        let (keyWorld, unanswered, unansweredRecorder) = try await Self.playing([Self.status: [Self.isOn]],
+                                                                                silentTo: [Self.key])
+        expectEqual(await unanswered.press(.home), .notDone(RecorderDriver.instructionMayHaveArrived))
+        XCTAssertEqual(keyWorld.problem, RecorderDriver.instructionMayHaveArrived)
+        XCTAssertTrue(unanswered.link?.session.unreachable == true, "silence on a key did not lose the recorder")
+        expectEqual(await unansweredRecorder.actions, [Self.status, Self.key], "a key met by silence was sent again")
+
+        let refusal = RecorderError.soap(action: Self.key, status: 500, code: "803", body: "")
+        let (refusedWorld, refused, _) = try await Self.playing([Self.status: [Self.isOn],
+                                                                 Self.key: [Stub.fault("803")]])
+        expectEqual(await refused.press(.home), .notDone(refusal.explanation))
+        XCTAssertEqual(refusedWorld.problem, refusal.explanation)
+        XCTAssertFalse(refused.link?.session.unreachable == true, "a refusal lost the recorder")
     }
 }
 

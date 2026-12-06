@@ -295,9 +295,20 @@ public actor RecorderClient {
     }
 
     /// How long a play waits for a recorder in standby to come on (`RecorderDriver.play`, the driver's own limit
-    /// unless it is given another). How long a BDZ-FBT4100 takes has not been
-    /// timed, so this is as generous as the wait for a magic packet; the wait ends as soon as it says it is on.
+    /// unless it is given another), and so does a key of the remote that switches it on (`RecorderDriver.press`).
+    /// How long a BDZ-FBT4100 takes has not been timed, so this is as generous as the wait for a magic packet;
+    /// the wait ends as soon as it says it is on.
     public static let powerOnLimit: TimeInterval = 30
+
+    /// Presses one key of the recorder's remote: `X_InputRemoteKey`, its one argument the key's name
+    /// (`RecorderRemoteKey.name`), and nothing in the answer. Sony's own app was seen to send the names
+    /// `RecorderRemoteKey.all` lists to a recorder that was on, and each was answered as taken. What a recorder
+    /// in network standby answers a key, and what it answers a name it does not know, have not been seen: a fault
+    /// is thrown as any call's is, so that an 880 reads as standby (`DeviceFailure.needsPower`) and any other code
+    /// as the key turned down. Nothing is sent a second time for silence: a key pressed twice is pressed twice.
+    public func sendKey(_ key: RecorderRemoteKey) async throws {
+        _ = try await call(Upnp.pvrControlURL, Upnp.pvrService, "X_InputRemoteKey", [("RemoteKey", key.name)])
+    }
 
     // MARK: - the recorder's own keyword conditions (おまかせ・まる録)
 

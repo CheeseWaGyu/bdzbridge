@@ -81,9 +81,10 @@ final class BenchRecorderTests: XCTestCase {
 
         // A `Result` of the test's own is read as the recorder's, and one that is no XML is an error that is
         // not a device's: the only one these fakes can raise.
-        await recorder.answer("X_GetPlayStatus", with: .result("<status><powerstatus>PowerOn</powerstatus></status>"))
-        expectEqual(try await client.playStatus()["powerstatus"], "PowerOn")
-        expectNil(try await client.playStatus()["powerstatus"], "the demo's own answer says nothing of the power")
+        await recorder.answer("X_GetPlayStatus",
+                              with: .result("<status><powerstatus>PowerInternalOn</powerstatus></status>"))
+        expectEqual(try await client.playStatus()["powerstatus"], "PowerInternalOn")
+        expectEqual(try await client.playStatus()["powerstatus"], "PowerOn", "not the demo's own answer")
         await recorder.answer(list, with: .result("一覧ではない文字列"))
         do {
             _ = try await client.reservations()

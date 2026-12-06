@@ -110,6 +110,29 @@ public enum Altered: Sendable, Equatable {
     case notDone(String)
 }
 
+/// What pressing a key of a device's remote came to, for a screen to say: a result as `Altered` is, under the
+/// same rule for what its door turns away (`Reserved`). Nothing of a key is kept on the phone to go later: a key
+/// that was not sent is not sent by itself afterwards.
+public enum Pressed: Sendable, Equatable {
+    /// The device took the key.
+    case pressed
+    /// Nothing was sent: the device is in standby, and a key other than its power key is not sent to one. A
+    /// recorder is not switched on by a key: Sony's own app asks the reader first, and switching a recorder on
+    /// can light the television wired to it, so the screen is to ask, and to call
+    /// `RecorderDriver.switchOnAndPress` once the reader says yes. A television in standby is pressed its power
+    /// key alone (`TVDriver.press`): a television was seen to light its panel for keys other than that one.
+    case inStandby
+    /// The recorder was not on, and its power key switched it on (`RecorderDriver.press`, `switchOnAndPress`) by
+    /// the request that does that, with no key sent: sent to a recorder that is on, the power key switches it
+    /// off. A recorder's alone.
+    case switchedOn
+    /// Nothing was sent: the device lists no key of that name. A television's alone, whose keys are the ones its
+    /// list gave at its last attach (`TVFacts.remoteKeys`).
+    case notListed
+    /// Not done, or not known to have been, and why, in the device's or the driver's sentence.
+    case notDone(String)
+}
+
 public extension Reserved {
     /// What is left to say of it on a screen that shows the waiting row itself, its reason with it, once the
     /// row has been sent again there: the reservations tab says this. Nil where the screen says it all.

@@ -63,6 +63,7 @@ public struct TVCapabilities: Sendable, Equatable {
         "getPowerStatus", "getInterfaceInformation", "getSystemSupportedFunction", "getStorageList",
         "getScheduleList", "addSchedule", "deleteSchedule", "getConflictScheduleList", "getRecordingStatus",
         "getContentList", "getContentCount", "setDeleteProtection", "deleteContent", "actRegister",
+        "getRemoteControllerInfo",
     ]
 
     /// The fields whose values are said, distinct, in a trial: those that take only a few words.
