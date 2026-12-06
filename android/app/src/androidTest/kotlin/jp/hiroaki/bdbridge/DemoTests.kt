@@ -43,6 +43,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -133,6 +135,10 @@ class DemoTests {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("サンプルデータで試す"))
         compose.onNodeWithText("サンプルデータで試す").performClick()
         compose.waitUntilAtLeastOneExists(hasText("サンプルデータを表示しています"), 30_000)
+        // The guide at now, whatever day a test before this one left it at: the model is the process's and outlives a
+        // test, and a guide left at another day has nothing on air for the next test to find.
+        compose.waitUntilAtLeastOneExists(hasContentDescription("今"), 10_000)
+        compose.onNodeWithContentDescription("今").performClick()
     }
 
     /**
@@ -149,7 +155,7 @@ class DemoTests {
     @Test fun theDemosGuideOpensAtWhatIsOnAndAProgrammeSaysWhatItIs() {
         openTheDemo()
         compose.onNodeWithContentDescription("前の日").assertExists()
-        compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000)
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000) }
         compose.onAllNodesWithText("放送中")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("開始"), 10_000)
         compose.onNodeWithText("放送").assertExists()
@@ -314,8 +320,9 @@ class DemoTests {
         compose.waitUntilAtLeastOneExists(hasText("04:00"), 10_000)
         compose.onAllNodesWithText("04:00")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("録画予約する") and isEnabled(), 30_000)
-        compose.onNodeWithText("録画予約する").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("この番組を録画予約しますか？"), 10_000)
+        // Scrolled to, as a reader does: at a large font the button is below what the sheet shows at first.
+        compose.onNodeWithText("録画予約する").performScrollTo().performClick()
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasText("この番組を録画予約しますか？"), 10_000) }
         compose.onNodeWithText("予約する").performClick()
         // The sheet itself gone, not only its button: 録画予約する goes as the reservation is made, while the sheet still
         // slides away, and a tap then goes to the sheet going.
@@ -411,8 +418,11 @@ class DemoTests {
             compose.onNodeWithText("重複").performClick()
             compose.waitUntilAtLeastOneExists(hasText("検出を開始"), 10_000)
             compose.onNodeWithText("検出を開始").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("残す"), 60_000)
-            compose.waitUntilAtLeastOneExists(hasText(" 本 · ", substring = true), 10_000)
+            withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasText(" 本 · ", substring = true), 60_000) }
+            // The copies' rows are under their programme's line, and a lazy list makes a row only as it is scrolled to:
+            // at a large font they are below what the screen shows at first.
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("残す"))
+            compose.onAllNodesWithText("残す")[0].assertExists()
         } finally {
             runBlocking {
                 RecBridge.act { it.job.clear() }
@@ -500,6 +510,21 @@ class DemoTests {
     }
 
     /**
+     * The number typed and the keyboard's action key pressed registers the television, as the sheet's button does: the
+     * sheet goes away and the settings list the television.
+     */
+    @Test fun theKeyboardsActionKeyRegistersTheDemosTelevision() {
+        openTheDemo()
+        openTheDemosTelevisionSheet()
+        val pin = compose.onNode(hasText("4 桁の番号") and hasSetTextAction())
+        pin.performTextInput("1234")
+        pin.performImeAction()
+        compose.waitUntilDoesNotExist(hasText("4 桁の番号"), 30_000)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("テレビを外す"))
+        compose.onNodeWithText("テレビを外す").assertExists()
+    }
+
+    /**
      * With the demo's television registered, a programme's sheet offers both devices, each name on one line, and
      * 予約先 on one line too: the choice takes the narrowest width its names say they can be, and a Japanese name
      * folded a character or two to a line; and a list row gives its label what the choice at its end leaves, which
@@ -510,7 +535,7 @@ class DemoTests {
         openTheDemo()
         registerTheDemosTelevision()
         destination("番組表").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000)
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000) }
         compose.onAllNodesWithText("放送中")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("予約先"), 30_000)
         val lines = { matcher: SemanticsMatcher ->
@@ -525,8 +550,25 @@ class DemoTests {
         }
     }
 
-    /** The demo's television, found by the settings' search, tapped, and registered by the number its sheet says. */
-    private fun registerTheDemosTelevision() {
+    /**
+     * What was on screen when a wait ran out, in the failure's message: a wait that times out says only that, and a
+     * rare one is not seen by anybody. The original failure is kept as the cause.
+     */
+    private fun withTheScreenOnFailure(wait: () -> Unit) {
+        try {
+            wait()
+        } catch (failure: Throwable) {
+            val screen = try {
+                compose.onAllNodes(isRoot()).printToString(maxDepth = Int.MAX_VALUE)
+            } catch (_: Throwable) {
+                "(the screen could not be read)"
+            }
+            throw AssertionError("${failure.message}\nOn screen:\n$screen", failure)
+        }
+    }
+
+    /** The demo's television, found by the settings' search and tapped: its sheet is up, asking for the number. */
+    private fun openTheDemosTelevisionSheet() {
         destination("設定").performClick()
         compose.waitUntilAtLeastOneExists(hasText("機種"), 30_000)
         val settings = compose.onNode(hasScrollToNodeAction())
@@ -539,11 +581,17 @@ class DemoTests {
         settings.performScrollToNode(hasText("KJ-SAMPLE"))
         compose.onNode(hasText("KJ-SAMPLE") and hasClickAction()).performClick()
         compose.waitUntilAtLeastOneExists(hasText("4 桁の番号"), 30_000)
+    }
+
+    /** The demo's television, found by the settings' search, tapped, and registered by the number its sheet says. */
+    private fun registerTheDemosTelevision() {
+        openTheDemosTelevisionSheet()
         compose.onNode(hasText("4 桁の番号") and hasSetTextAction()).performTextInput("1234")
         // The sheet's button, and not the found television's row beneath it, which says 登録する too.
         val register = hasText("登録する") and hasClickAction() and !hasText("KJ-SAMPLE")
         compose.waitUntilAtLeastOneExists(register and isEnabled(), 10_000)
-        compose.onNode(register).performClick()
+        // As a reader does with the keyboard up: the button is scrolled to, not assumed to be in view.
+        compose.onNode(register).performScrollTo().performClick()
         compose.waitUntilDoesNotExist(hasText("4 桁の番号"), 30_000)
     }
 
@@ -590,7 +638,7 @@ class DemoTests {
      */
     @Test fun aProgrammeOpenWhenTheDeviceIsTurnedIsStillOpen() {
         openTheDemo()
-        compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000)
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasText("放送中"), 10_000) }
         compose.onAllNodesWithText("放送中")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("開始"), 10_000)
         var before: MainActivity? = null

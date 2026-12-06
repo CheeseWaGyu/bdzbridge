@@ -206,6 +206,12 @@ goes to 800 dp wide, so the turn crosses 840 dp, as a tablet does going from its
 activity for an orientation: an app that targets API 36 is not let have one on a display 600 dp wide or more (Android
 16's behaviour changes), and the app asks for none.
 
+The tests are also to pass on a narrow screen with a large font, where a sheet is longer than the screen and the
+keyboard covers more of it: `adb shell settings put system font_scale 1.3` on the 320 dp emulator, and `1.0` to put it
+back. A test scrolls to what it presses, as a reader does, and each begins with the guide at now (`openTheDemo`),
+since the model is the process's and keeps the day a test before left it at. A wait that runs out can say what was
+on screen (`withTheScreenOnFailure`).
+
 A file added to `app/RecorderKit` is sometimes not seen by the Android build, which goes on with the build
 description SwiftPM wrote before ("cannot find type" for something the Mac's build finds): deleting
 `core/.build/aarch64-unknown-linux-android28/debug/description.json` has SwiftPM write it again.
