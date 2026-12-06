@@ -572,14 +572,15 @@ answers for: what the model does around them is held, not they.
 Nor what a screen decides for itself: what sets its list loading,
 closing what it holds of a recorder whose lists have gone, and the first screen telling the model each change
 of the app's phase. Nor what the app hands the entries with no screen (`NoScreenSurroundings.app`: its own
-defaults, folder, sessions, Keychain and notifications), nor the magic packet, which no test saves a MAC for: the
-entries themselves are tried with the bench's handed in (`NoScreenEntryTests`: nothing done in the demo or with no
-recorder saved, the night's order and the time the settings show, what is posted before what is kept, and the
-television's part taken away or out of time; the night's fetch of the television's guide in `GuideSourceTests`),
-and the work behind each with its client and cache handed in (`BackgroundWork.refresh`,
-`sendWaiting(client:store:mac:told:nextRun:now:)`, and in RecorderKit `RecorderDriver.refreshWithNoScreen`,
-`sendWithNoScreen` and `TVHelperGuide.refreshWithNoScreen`). The task's registration, its handler and its
-expiry are in front of those entries, and out of reach.
+defaults, folder, sessions, Keychain and notifications), nor the magic packet going onto the LAN, which the tests
+put a way of sending of their own in the place of (`NoScreenSurroundings.sendPacket`, `sendingPacketsBy:`), so that
+they see it go to both MACs and nothing goes on the network they run on: the entries themselves are tried with
+the bench's handed in (`NoScreenEntryTests`: nothing done in the demo or with no recorder saved, the night's order
+and the time the settings show, what is posted before what is kept, the packet to both MACs, and the television's
+part taken away or out of time; the night's fetch of the television's guide in `GuideSourceTests`), and the work
+behind each with its client and cache handed in (`BackgroundWork.refresh`, `BackgroundWork.sendWaiting`, and in
+RecorderKit `RecorderDriver.refreshWithNoScreen`, `sendWithNoScreen` and `TVHelperGuide.refreshWithNoScreen`).
+The task's registration, its handler and its expiry are in front of those entries, and out of reach.
 
 ```
 cd app/RecBridgeModel
