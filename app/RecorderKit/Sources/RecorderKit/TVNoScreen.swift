@@ -6,8 +6,9 @@ public extension TVDriver {
     ///     nothing is asked.
     ///  2. The MAC it wakes on (`getSystemSupportedFunction`, no cookie, five seconds as a registration waits
     ///     for it), normalised as an attach normalises it and held against `mac` by the rule a connect holds
-    ///     it by (`SessionState.recognition(of:knownAs:)`): no MAC saved, or none given, is not another. Any
-    ///     failure of the read: `unreachable`. Another: `anotherAnswered`.
+    ///     it by (`SessionState.recognition(of:knownAs:)`, through `whoAnswers(_:knownAs:timeout:)`): no MAC
+    ///     saved, or none given, is not another. Any failure of the read: `unreachable`. Another:
+    ///     `anotherAnswered`.
     ///  3. The queue's flush for the television, with no consent and no row named.
     /// It is asked in standby. Nothing here can wake it -- there is no packet to send -- and nothing renews
     /// the registration, reads the power, mounts the disk, deletes or turns anything on: after the MAC read,
@@ -48,16 +49,14 @@ public extension TVDriver {
         guard PendingQueue.hasSomethingToSend(waiting, for: ScalarClient.slot, now: now) else {
             return await alone(.nothingWaiting)
         }
-        let identity: String
+        let answering: Answering
         do {
-            identity = (try await client.wakeOnLANAddress(timeout: 5)).flatMap(WakeOnLan.normalise) ?? ""
+            answering = try await whoAnswers(client, knownAs: mac, timeout: 5)
         } catch {
             return await alone(.unreachable)
         }
         // Its cookie would not be good there, and what waits was made for the television registered.
-        guard SessionState.recognition(of: identity, knownAs: mac) != .another else {
-            return await alone(.anotherAnswered)
-        }
+        guard case .saved = answering else { return await alone(.anotherAnswered) }
         let (outcome, after) = await PendingQueue.flush(client: client, store: store, now: now,
                                                         asItBegins: { client.cookieReceived }) { came, registration in
             var round = came

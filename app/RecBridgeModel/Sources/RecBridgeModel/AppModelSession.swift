@@ -122,9 +122,11 @@ extension AppModel {
             },
             networkSignature: { [weak self] in self?.surroundings.networkSignature() ?? "" },
             sendPacket: { [weak self] mac, host in
-                // nothing to wake in the demo, and no reason to shout on somebody's LAN
+                // nothing to wake in the demo, and no reason to shout on somebody's LAN; the packet goes only to the
+                // recorder's own network, placed by the interfaces the surroundings hand in
                 guard let self, !self.demo, self.surroundings.reachesTheLAN else { return }
-                _ = WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host))
+                _ = WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host,
+                                                                              on: self.surroundings.lanInterfaces()))
             },
             lanIsBlocked: { [weak self] host in
                 // Only after a real recorder was silent, and never in the demo (three seconds at most).

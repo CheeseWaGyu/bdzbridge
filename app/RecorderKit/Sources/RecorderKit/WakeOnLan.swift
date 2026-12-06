@@ -37,18 +37,38 @@ public enum WakeOnLan {
         return Data(repeating: 0xFF, count: 6) + Data(bytes).repeated(16)
     }
 
-    /// Where to send a packet meant for a recorder at `host`: the broadcast addresses of the subnets this
-    /// device is on, which is what reaches it on the same network, then the broadcast address of the recorder's
-    /// subnet and the recorder's own address, the only chance of reaching it from the other side of a VPN,
-    /// where nothing routes 255.255.255.255 and this device's interfaces do not say what the home subnet is.
+    /// Where to send a packet meant for a recorder at `host`: only to the recorder's own network, so that its MAC
+    /// is not shouted across somebody else's Wi-Fi.
+    ///
+    /// - When one of `interfaces` is on the recorder's subnet (by that interface's own mask), the broadcast
+    ///   address of each such subnet, which is what wakes it from the same network, then 255.255.255.255 and the
+    ///   recorder's own address. Interfaces on any other network add nothing.
+    /// - When none is (another Wi-Fi, cellular alone, a VPN tunnel, no network), the broadcast address of the
+    ///   recorder's subnet, its mask guessed as /24 because nothing here says what it is, and the recorder's own
+    ///   address. That is the only chance from the other side of a VPN, where nothing routes 255.255.255.255,
+    ///   and it names nothing of this device's own networks.
+    /// - When `host` is not an IPv4 address (a name, an IPv6 address) it cannot be placed, and the packet goes to
+    ///   every interface's broadcast address, 255.255.255.255 and the name, as before: a rule that cannot tell
+    ///   must not be the one that stops a recorder reached by name from ever being woken.
     ///
     /// Sending straight to the recorder's address needs something to know which machine that address belongs
     /// to: this device's ARP cache on the same network, the gateway's from the far side of a VPN. Whether a
     /// recorder that has left the network still answers ARP has not been measured. If it does not, the unicast
     /// goes nowhere once the entry has expired, and only a broadcast from inside the LAN can wake it.
-    public static func addresses(forRecorderAt host: String) -> [String] {
-        var out = LocalNetwork.broadcastAddresses()
-        for candidate in [LocalNetwork.broadcast(forHost: host), host].compacted() where !out.contains(candidate) {
+    public static func addresses(forRecorderAt host: String,
+                                 on interfaces: [LocalNetwork.Interface] = LocalNetwork.lanInterfaces()) -> [String] {
+        let candidates: [String?]
+        if let onIt = LocalNetwork.interfaces(interfaces, onTheSubnetOf: host) {
+            if onIt.isEmpty {
+                candidates = [LocalNetwork.broadcast(forHost: host), host]
+            } else {
+                candidates = onIt.map { LocalNetwork.broadcast(of: $0) } + ["255.255.255.255", host]
+            }
+        } else {
+            candidates = LocalNetwork.broadcastAddresses(of: interfaces) + [host]
+        }
+        var out: [String] = []
+        for candidate in candidates.compactMap({ $0 }) where !out.contains(candidate) {
             out.append(candidate)
         }
         return out
@@ -62,7 +82,7 @@ public enum WakeOnLan {
     /// each destination did is logged at debug level (subsystem `RecorderKit`, category `wake`); see
     /// `LocalNetwork.broadcastAddresses` for which of them an iPhone is expected to let out.
     @discardableResult
-    public static func wake(_ mac: String, addresses: [String] = LocalNetwork.broadcastAddresses(),
+    public static func wake(_ mac: String, addresses: [String],
                             ports: [UInt16] = [9, 7]) -> Int {
         guard let packet = magicPacket(for: mac) else { return 0 }
         var sent = 0

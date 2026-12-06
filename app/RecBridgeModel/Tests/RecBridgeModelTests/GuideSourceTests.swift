@@ -285,6 +285,52 @@ final class GuideSourceTests: XCTestCase {
         XCTAssertTrue(stored, "set up wrong: the night asked nothing with all of it in place")
     }
 
+    /// The night asks the device at the television's address which television it is before anything that carries
+    /// the helper's token goes there -- with no cookie and no token, though the registration the app holds has a
+    /// cookie -- and holds the answer against the MAC saved. The television saved gives its guide, and so does
+    /// whatever television answers where no MAC was saved, as for its cookie. Another television, or a silent one,
+    /// gives none: the helper is asked nothing, 最終自動更新 is not written, no mark is noted, and the night hands
+    /// back that it stored no guide.
+    func testTheNightAsksTheHelperOnlyOnceTheTelevisionAtItsAddressHasSaidItIsTheOneSaved() async throws {
+        func aTelevisionAlone(macSaved: Bool) async throws -> Home {
+            let home = try await aHome(recorderGives: [])
+            home.bench.defaults.removeObject(forKey: DefaultsKey.recorderHost)
+            if macSaved { home.bench.defaults.set(DemoTV.mac, forKey: DefaultsKey.tvMac) }
+            return home
+        }
+
+        let saved = try await aTelevisionAlone(macSaved: true)
+        try await expectTheNightFetchesTheTelevisionsGuide(in: saved, "the television saved")
+        let asked = await saved.way.television.calls
+        XCTAssertEqual(asked, ["getSystemSupportedFunction cookie=no pin=no"],
+                       "the television was asked something else, or with the cookie or a token")
+
+        let unsaved = try await aTelevisionAlone(macSaved: false)
+        await unsaved.way.television.becomeAnother(mac: "f8:4e:17:00:00:0b")
+        try await expectTheNightFetchesTheTelevisionsGuide(in: unsaved, "no MAC saved")
+
+        let strangers: [(String, (DemoTV) async -> Void)] = [
+            ("another television", { await $0.becomeAnother(mac: "f8:4e:17:00:00:0b") }),
+            ("a silent television", { await $0.goSilent() }),
+        ]
+        for (which, stranger) in strangers {
+            let home = try await aTelevisionAlone(macSaved: true)
+            await stranger(home.way.television)
+
+            let stored = await BackgroundWork.refreshNow(in: noScreen(home))
+
+            XCTAssertFalse(stored, "\(which): the night said it stored a guide")
+            XCTAssertEqual(home.helper.asked, [], "\(which): the helper was asked")
+            XCTAssertNil(home.bench.defaults.object(forKey: DefaultsKey.lastBackgroundRefresh),
+                         "\(which): 最終自動更新 was written")
+            for type in ["td", "bs"] {
+                try await expect(type, .nothing, in: home, which)
+                let mark = try await home.cache.helperChanged(broadcasting: type)
+                XCTAssertNil(mark, "\(which): \(type)'s mark was noted")
+            }
+        }
+    }
+
     /// A silent helper: the night writes nothing of the television's guide and says nothing of the helper, and the
     /// rest of it is as in the same home with a helper that answers -- the recorder woken for what waits for it,
     /// its slot and its free space read and no guide asked of it, the television sent what waits for it, and the
@@ -962,6 +1008,37 @@ final class GuideSourceTests: XCTestCase {
         expectTheOvernightRefresh(of: model(in: home), says: fetched, "the recorder chosen back")
         defaults.removeObject(forKey: DefaultsKey.recorderHost)
         expectTheOvernightRefresh(of: model(in: home), says: fetched, "a television alone")
+    }
+
+    // MARK: - who answers at the television's address
+
+    /// A launch in a home whose guide the television gives, with another television at the television's address,
+    /// by its MAC: the helper is sent nothing, not even the question of what it has, and the settings say what the
+    /// link says of another television. The check is not noted, so a return asks again, and with the television
+    /// saved back at its address, that return fetches its guide.
+    func testAtALaunchAnotherTelevisionAtTheAddressIsSentNothingOfTheHelpers() async throws {
+        let home = try await aHome(recorderGives: [])
+        home.bench.defaults.removeObject(forKey: DefaultsKey.recorderHost)
+        home.bench.defaults.set(DemoTV.mac, forKey: DefaultsKey.tvMac)
+        await home.way.television.becomeAnother(mac: "f8:4e:17:00:00:0b")
+        let model = model(in: home)
+        XCTAssertEqual(model.guideSource, .tv, "set up wrong: the television does not give the guide")
+
+        await model.start()
+        try await until("the launch's fetch never ended") {
+            model.helperProblem != nil && model.tvHelper?.isFetching == false
+        }
+
+        XCTAssertEqual(model.helperProblem, TVDriver.anotherAnswered)
+        XCTAssertEqual(home.helper.asked, [], "the helper was asked with another television at its address")
+        XCTAssertEqual(model.tvHelper?.isDue(), true, "the check was noted")
+        try await expect("td", .nothing, in: home)
+
+        await home.way.television.becomeAnother(mac: DemoTV.mac)
+        await model.returnedToForeground()
+        XCTAssertNil(model.helperProblem)
+        XCTAssertEqual(home.helper.asked.first, "/v1/info")
+        try await expect("td", .televisions, in: home)
     }
 
     // MARK: - the home

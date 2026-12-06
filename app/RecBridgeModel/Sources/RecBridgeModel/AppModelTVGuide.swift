@@ -188,8 +188,9 @@ extension AppModel {
     }
 
     /// Fetches the television's guide (`TVHelperGuide.fetch`): what is behind, or every type (`every`), as
-    /// 番組表を更新 asks, under a line of the television's, each type on screen as soon as it is stored. Keeps
-    /// what it said, and hands it back.
+    /// 番組表を更新 asks, under a line of the television's, each type on screen as soon as it is stored. The
+    /// helper is asked nothing until the device at its address has said it is the television of `tv`, which the
+    /// fetch asks beside that link and leaves as it stands. Keeps what it said, and hands it back.
     @discardableResult
     func refreshGuideFromTV(every: Bool = false) async -> String? {
         guard guideSource == .tv, let tvHelper, let store else { return nil }

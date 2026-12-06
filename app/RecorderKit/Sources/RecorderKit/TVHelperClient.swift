@@ -110,7 +110,9 @@ extension TVHelperError: DeviceError {
 /// The helper on the television, asked for the television's guide (`helper/README.md`). A `GuideSource`
 /// like the recorder's client, so that `GuideRefresh.run` fetches from either; its channel list is read once
 /// and kept, the rows of a type naming their service alone. Every request carries the token from the
-/// registration except `ping` and `pair`, which are what registration is made of.
+/// registration except `ping` and `pair`, which are what registration is made of. The app sends those only
+/// through the guide's fetch (`TVHelperGuide.fetchTypes`), which first makes sure that the television saved is
+/// the device at this address: the client itself asks whatever is there.
 ///
 /// One request at a time, through the client's own queue, as the recorder's (`SerialQueue`): the helper
 /// serves many at once, but what the app asks of it is a guide a type at a time, and nothing is gained by
