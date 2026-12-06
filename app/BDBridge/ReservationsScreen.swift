@@ -41,6 +41,8 @@ struct ReservationsScreen: View {
             // of the column, which would take it from anywhere further out and reload the list from a pull inside
             // a reservation.
             .refreshable { await model.pullDownReservations() }
+            // On the list's side of the column. The line at the foot of the screen runs under both, and lifts it.
+            .remoteButton()
             // On a regular width a reservation opens beside the list, under the bar, rather than over it.
             .inspectorColumn(row, inColumn: inColumn) { ReservationColumn(sheet: $0, close: row.close) }
             .recorderActivity()

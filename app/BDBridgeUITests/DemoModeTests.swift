@@ -733,7 +733,202 @@ final class DemoModeTests: XCTestCase {
         endTheDemo(app)
     }
 
+    // MARK: - the remote
+
+    /// The remote's round button is on each of the five tabs once there is a recorder, and opens the remote there. A
+    /// key pressed on the demo's recorder, which is on, says nothing, and the remote's close closes it.
+    func testTheRemoteOpensFromEveryTab() {
+        let app = launchWithoutARecorder()
+        startTheDemo(app)
+
+        for tab in [AppTab.guide, .search, .reservations, .recordings, .settings] {
+            app.tab(tab).tap()
+            let button = remoteButton(app)
+            XCTAssertTrue(button.waitForExistence(timeout: 20), "\(tab): the screen had no remote's button")
+            XCTAssertTrue(button.isHittable, "\(tab): the remote's button was covered")
+            button.tap()
+            let home = app.buttons["remote-key-home"]
+            XCTAssertTrue(home.waitForExistence(timeout: 10), "\(tab): the remote did not open")
+            home.tap()
+            XCTAssertFalse(remoteLine(app).waitForExistence(timeout: 3),
+                           "\(tab): the key said \(remoteLine(app).label)")
+            remotesClose(app).tap()
+            XCTAssertTrue(home.waitForNonExistence(timeout: 10), "\(tab): the close did not close the remote")
+        }
+
+        // The settings have no strip, whose 終了 ends the demo.
+        app.tab(.guide).tap()
+        endTheDemo(app)
+    }
+
+    /// The recorder's power: its button puts the demo's recorder in standby, which the remote then says, beside the
+    /// button, the keys staying where they were. A key pressed then asks before the recorder is switched on.
+    /// キャンセル sends nothing: the recorder is still in standby, and the key asks again. 電源を入れる switches it on,
+    /// and the line goes.
+    func testTheRemoteAsksBeforeItSwitchesTheRecorderOn() {
+        let app = launchWithoutARecorder()
+        startTheDemo(app)
+        openTheRemote(app)
+
+        let home = app.buttons["remote-key-home"]
+        let keyBefore = home.frame
+        app.buttons["remote-power"].tap()
+        let line = remoteLine(app)
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the remote did not say the recorder was in standby")
+        XCTAssertEqual(line.label, "レコーダーは待機中です。ボタンを押すと、電源を入れるかを尋ねます。")
+        XCTAssertEqual(home.frame.minY, keyBefore.minY, accuracy: 1, "the keys moved as the line came")
+
+        home.tap()
+        let ask = app.alerts["レコーダーの電源を入れますか？"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 20), "a key on the recorder in standby asked nothing")
+        ask.buttons["キャンセル"].tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 10), "キャンセル did not close the question")
+        XCTAssertTrue(line.label.hasPrefix("レコーダーは待機中です"), "after キャンセル the line was \(line.label)")
+        home.tap()
+        XCTAssertTrue(ask.waitForExistence(timeout: 20), "the recorder was not in standby after キャンセル")
+
+        ask.buttons["電源を入れる"].tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 10), "電源を入れる did not close the question")
+        XCTAssertTrue(line.waitForNonExistence(timeout: 60), "the line stayed: \(line.label)")
+        home.tap()
+        XCTAssertFalse(ask.waitForExistence(timeout: 3), "the recorder was not on after 電源を入れる")
+        XCTAssertFalse(line.exists, "the key said \(line.label)")
+
+        remotesClose(app).tap()
+        endTheDemo(app)
+    }
+
+    /// With the demo's television added, the remote is turned to it by its picker: its buttons are the television's,
+    /// the volume's among them, and its power's button puts it in standby, which the remote then says.
+    func testTheRemoteTurnsToTheDemosTelevision() {
+        let app = launchWithoutARecorder()
+        startTheDemo(app)
+
+        app.tab(.settings).tap()
+        searchForTheDemosTelevision(app).tap()
+        let number = app.textFields["4 桁の番号"]
+        XCTAssertTrue(number.waitForExistence(timeout: 20), "the sheet did not go straight to the number")
+        number.tap()
+        app.type("1234", into: number, thenPress: app.buttons["登録する"])
+        XCTAssertTrue(app.navigationBars["テレビを追加"].waitForNonExistence(timeout: 20), "the sheet did not close")
+
+        app.tab(.guide).tap()
+        openTheRemote(app)
+        let device = app.segmentedControls["remote-device"]
+        XCTAssertTrue(device.waitForExistence(timeout: 10), "the remote offered no choice of device")
+        let volume = app.buttons["remote-key-volumeUp"]
+        XCTAssertFalse(volume.exists, "the recorder's remote had the television's volume")
+        XCTAssertTrue(app.buttons["remote-key-options"].exists, "the remote did not open on the recorder")
+
+        device.buttons["テレビ"].tap()
+        XCTAssertTrue(volume.waitForExistence(timeout: 10), "the television's remote had no volume")
+        XCTAssertTrue(app.buttons["remote-key-volumeDown"].exists, "the television's remote had no volume down")
+        XCTAssertTrue(app.buttons["remote-key-mute"].exists, "the television's remote had no mute")
+        XCTAssertFalse(app.buttons["remote-key-options"].exists, "the television's remote had the recorder's オプション")
+
+        let keyBefore = volume.frame
+        app.buttons["remote-power"].tap()
+        let line = remoteLine(app)
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the remote did not say the television was in standby")
+        XCTAssertEqual(line.label, "テレビは待機中です。電源を入れると、ほかのボタンが使えます。")
+        XCTAssertEqual(volume.frame.minY, keyBefore.minY, accuracy: 1, "the keys moved as the line came")
+
+        remotesClose(app).tap()
+        endTheDemo(app)
+    }
+
+    /// In the guide's grid the zoom buttons stand to the left of the remote's button, centred on its height, and
+    /// neither covers the other.
+    func testTheGridsZoomButtonsStandBesideTheRemotesButton() {
+        let app = launchWithoutARecorder(guideMode: "grid")
+        startTheDemo(app)
+
+        let remote = remoteButton(app)
+        XCTAssertTrue(remote.waitForExistence(timeout: 20), "the grid had no remote's button")
+        let shrink = app.buttons["表示を縮小"]
+        let grow = app.buttons["表示を拡大"]
+        XCTAssertTrue(grow.waitForExistence(timeout: 20), "the grid had no zoom buttons")
+        for zoom in [shrink, grow] {
+            XCTAssertFalse(zoom.frame.intersects(remote.frame),
+                           "\(zoom.label) at \(zoom.frame) met the remote's button at \(remote.frame)")
+            XCTAssertLessThan(zoom.frame.maxX, remote.frame.minX, "\(zoom.label) was not left of the remote's button")
+            XCTAssertEqual(zoom.frame.midY, remote.frame.midY, accuracy: 1,
+                           "\(zoom.label) was not centred on the remote's button")
+            XCTAssertTrue(zoom.isHittable, "\(zoom.label) was covered")
+        }
+        XCTAssertTrue(remote.isHittable, "the remote's button was covered")
+
+        endTheDemo(app)
+    }
+
+    /// On an iPad the remote opens from its button over the list, while a recording is open in the column beside it:
+    /// the remote ends where the list does, short of the column, which is still there once the remote is closed. The
+    /// button is on the list's side, never over the column.
+    func testOnAnIPadTheRemoteOpensOverTheListAndLeavesTheColumn() throws {
+        try XCTSkipUnless(onAnIPad, "an iPhone has no column beside its list")
+        let app = launchWithoutARecorder()
+        startTheDemo(app)
+
+        app.tab(.recordings).tap()
+        let mode = app.buttons["表示を変える"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 20), "the recordings screen had no display menu")
+        mode.tap()
+        let flat = app.buttons["一覧"]
+        XCTAssertTrue(flat.waitForExistence(timeout: 10), "the menu did not offer 一覧")
+        flat.tap()
+        let row = app.staticTexts.matching(labelContains("みほんクラシック館")).firstMatch
+        find(app, row)
+        row.tap()
+        let close = columnsClose(app)
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the recording did not open")
+        let delete = app.buttons["この録画を削除"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 10), "the column was not the recording's")
+
+        let button = remoteButton(app)
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the list had no remote's button")
+        // Left of the column, which is at least 340 points wide (`inspectorColumn`).
+        XCTAssertLessThan(button.frame.maxX, app.windows.firstMatch.frame.maxX - 340,
+                          "the remote's button was over the column: \(button.frame)")
+        button.tap()
+        let power = app.buttons["remote-power"]
+        XCTAssertTrue(power.waitForExistence(timeout: 10), "the remote did not open")
+        // The list ends, and the column begins, as far beyond the button as the button stands from the list's edge.
+        let listEnds = button.frame.maxX + 16
+        let remote = app.navigationBars["リモコン"]
+        XCTAssertLessThanOrEqual(remote.frame.maxX, listEnds,
+                                 "the remote, at \(remote.frame), was over the column, which begins at \(listEnds)")
+        remotesClose(app).tap()
+        XCTAssertTrue(power.waitForNonExistence(timeout: 10), "the remote did not close")
+        XCTAssertTrue(close.exists, "the column went with the remote")
+        XCTAssertTrue(delete.exists, "the column no longer showed the recording")
+
+        endTheDemo(app)
+    }
+
     // MARK: - steps
+
+    /// The remote's round button on the screen in front.
+    private func remoteButton(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons["remote-button"]
+    }
+
+    /// The one line the remote says under its device and power, while it says anything.
+    private func remoteLine(_ app: XCUIApplication) -> XCUIElement {
+        app.staticTexts["remote-line"]
+    }
+
+    /// The remote, opened from its button on the screen in front, with its power's button there.
+    private func openTheRemote(_ app: XCUIApplication) {
+        let button = remoteButton(app)
+        XCTAssertTrue(button.waitForExistence(timeout: 20), "the screen had no remote's button")
+        button.tap()
+        XCTAssertTrue(app.buttons["remote-power"].waitForExistence(timeout: 10), "the remote did not open")
+    }
+
+    /// The remote's close, in its bar: in the sheet on an iPhone, in the popover on an iPad.
+    private func remotesClose(_ app: XCUIApplication) -> XCUIElement {
+        app.navigationBars["リモコン"].buttons["閉じる"]
+    }
 
     /// The close of the column beside a list on an iPad, which is the one close on the screen while the column is open.
     private func columnsClose(_ app: XCUIApplication) -> XCUIElement {
@@ -875,11 +1070,12 @@ final class DemoModeTests: XCTestCase {
     /// `-demoData` is deliberately not passed: the argument domain outranks what the app writes, and the app has
     /// to be able to turn the demo on itself. The broadcasting type and the orders are pinned, since the app
     /// keeps them between launches and a test that switched to CS would otherwise start the next one there.
-    /// `textSize` is a content size category's name, for the reader's text size.
-    private func launchWithoutARecorder(textSize: String? = nil) -> XCUIApplication {
+    /// `textSize` is a content size category's name, for the reader's text size. `guideMode` is the guide's form, `list`
+    /// or `grid`, pinned for the run as the rest are.
+    private func launchWithoutARecorder(textSize: String? = nil, guideMode: String = "list") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-recorderHost", "", "-recorderMac", "", "-tvHost", "", "-tvMac", "",
-                               "-startTab", "guide", "-guideMode", "list"]
+                               "-startTab", "guide", "-guideMode", guideMode]
             + ScreenshotTests.pinned
             + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         app.launch()

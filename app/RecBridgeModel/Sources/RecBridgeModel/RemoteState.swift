@@ -88,14 +88,14 @@ public final class RemoteState {
     /// Set from 電源を入れる under the question until the recorder's answer comes back, the key going once the
     /// recorder is on: a press meanwhile is dropped, being for a recorder that is not on yet.
     public private(set) var holdsKeys = false
-    /// Set while the sheet waits for the recorder to come on: from 電源を入れる, and while the power key is out to a
-    /// recorder known to be in standby, which switches it on (`RecorderDriver.press`).
+    /// Set from 電源を入れる until the recorder's answer comes back: the sheet waits for the recorder to come on.
     private var waitingForPower = false
 
     /// The presses waiting their turn behind the one being sent, in the order they were pressed.
     @ObservationIgnored private var waiting: [Press] = []
-    /// The press being sent, nil while none is: the next press waits behind it.
-    @ObservationIgnored private var beingSent: Press?
+    /// The press being sent, nil while none is: the next press waits behind it. Watched, as what the sheet says
+    /// while it waits goes by it (`progress`).
+    private var beingSent: Press?
     /// Counts the choices of another device, so that what a press or a read of the device chosen before comes to is
     /// not said of the one chosen since.
     @ObservationIgnored private var turn = 0
@@ -181,9 +181,15 @@ public final class RemoteState {
         return device == .tv ? Self.televisionInStandby : Self.recorderInStandby
     }
 
-    /// The recorder's line while the sheet waits for it to come on, as the screens that speak of the recorder while
-    /// they wait read it (`AppModel.recorderBusy`): the seconds the wait has taken. Nil otherwise.
-    public var progress: String? { waitingForPower ? model.recorderBusy : nil }
+    /// The recorder's line while the sheet waits on the recorder, as the screens that speak of the recorder while
+    /// they wait read it (`AppModel.recorderBusy`): from 電源を入れる until the recorder has answered, and while a
+    /// press of the sheet's own is out to it -- one that wakes it first, or switches it on from standby, saying how
+    /// long that has taken. Only while the remote is turned to the recorder; nil otherwise, and nil for a television,
+    /// which is never woken.
+    public var progress: String? {
+        guard device == .recorder, waitingForPower || beingSent?.device == .recorder else { return nil }
+        return model.recorderBusy
+    }
 
     /// Whether the device is known to be in standby, for the screens to draw the buttons other than the power's
     /// fainter. They stay pressable: a press says what it comes to.
@@ -297,13 +303,11 @@ public final class RemoteState {
     /// Sends the press being sent, and then whatever waits, one at a time, until nothing does.
     private func sendInTurn() async {
         while let press = beingSent {
-            waitingForPower = press.isPower && press.device == .recorder && press.turn == turn && power == .standby
             let came: Pressed
             switch press.key {
             case .recorder(let key): came = await model.press(key)
             case .television(let key): came = await model.press(key)
             }
-            if !holdsKeys { waitingForPower = false }
             take(came, of: press)
             beingSent = waiting.isEmpty ? nil : waiting.removeFirst()
         }

@@ -39,6 +39,8 @@ struct RecordingsScreen: View {
             // strip's 再接続 is. Put on the list's side of the column, which would take it from anywhere further
             // out and read the list again from a pull inside a recording.
             .refreshable { await model.pullDownTitles() }
+            // On the list's side of the column, whichever of the three views is on.
+            .remoteButton()
             // On a regular width a recording opens beside the list, under the bar, rather than over it.
             .inspectorColumn(row, inColumn: inColumn) { TitleColumn(sheet: $0, close: row.close) }
             .recorderActivity()
@@ -227,6 +229,7 @@ struct RecordingsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(.regularMaterial)
+                .liftsTheRemoteButton()
         }
     }
 }

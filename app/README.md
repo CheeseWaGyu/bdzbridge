@@ -2109,6 +2109,27 @@ A reservation that the recorder answers and turns down is kept with its reason, 
 is, and waits for the reader; one it answers busy goes again by itself; one whose create met silence waits for
 the reader to look. Only a change or a delete is never kept: what it came to is said, and the reader asks again.
 
+### The remote
+
+A round button at the lower right of each tab's screen opens a remote for the recorder and for the television,
+once there is either (`remoteButton`, `AppModel.offersRemote`; `BDBridge/RemoteView.swift`). It is put on the
+screen's own content, on the list's side of the column an iPad opens beside it, so that it is never over the
+column; the pages pushed from a screen have none. A list leaves room at its end for it, a bar at the foot of a
+screen's content lifts it (`liftsTheRemoteButton`), and it stays down behind the keyboard. In the guide's grid
+the zoom buttons, which had that corner, stand to its left. On an iPhone the remote is a sheet; on an iPad it is
+a popover from the button, which stands to the button's leading side, over the list, and leaves an open column
+as it was (the system takes the edge asked for from iPadOS 18.1 on, and puts the popover where it likes before).
+
+The remote is laid out from its state alone (`RemoteState`, one for each opening): the device it is turned to,
+in a row of its own where there are two; the one line it speaks in, beside the power's button; the page's
+buttons; and the three pages at the foot. The line is beside the power's button, and not in a row that comes and
+goes, so that the keys stay where they are under the finger; at the accessibility text sizes, where there is no
+room beside the button, it goes under that row. The remote has no strip, which a recording's sheet has: the strip
+says whatever the app is doing, and came and went above the keys. Its own line says the recorder's line while
+the remote waits on the recorder -- for it to come on, or for a press that first has to wake it. A device known
+to be in standby has its buttons drawn fainter and pressable all the same, and a press on a recorder in standby
+asks before the recorder is switched on.
+
 ## What is missing
 
 Finding the recorder over SSDP. It needs a multicast entitlement from Apple, and the scan it would replace

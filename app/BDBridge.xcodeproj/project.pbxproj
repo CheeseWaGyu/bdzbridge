@@ -10,6 +10,7 @@
 		02BE7EF967EC7BD51DE37ACC /* DisclaimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D01E57E04F32F67E91D01B85 /* DisclaimerView.swift */; };
 		05CC0E3C5025BD5A2E4ABD5D /* TitleSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69E6BE470039076D6A3C271 /* TitleSheet.swift */; };
 		17B18749804B94671F9DBC20 /* GuideScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A483A42044BA0ED0BA176891 /* GuideScreen.swift */; };
+		1920E1768D76AFC60EBBCFF2 /* RemoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F476C2E38084DBC8839AC7F2 /* RemoteView.swift */; };
 		1FE5752D2A29AA3DDF7B95BF /* GuideGridColumnsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFEDC7D113B8848892DE42BF /* GuideGridColumnsTests.swift */; };
 		2546B2236EE639ADF36357EA /* TVCredentialStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC3378573C0E6786524BF24 /* TVCredentialStoreTests.swift */; };
 		25AE7746562A9F4C4EEFAE17 /* SettingsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140BAB2703B93797DA4E1F5A /* SettingsScreen.swift */; };
@@ -104,6 +105,7 @@
 		E6AFD9E18DB27397EB168352 /* RecordingsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsScreen.swift; sourceTree = "<group>"; };
 		EF83C652BA3DFE6ED3A6A17A /* ProgramSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramSheet.swift; sourceTree = "<group>"; };
 		F36F38A8C239F32F960A528F /* BDBridgeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BDBridgeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F476C2E38084DBC8839AC7F2 /* RemoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteView.swift; sourceTree = "<group>"; };
 		F5943E199C95C53A2502F0A9 /* DemoModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoModeTests.swift; sourceTree = "<group>"; };
 		FB445B0514CC4F3C6F6EAA8C /* SealedKeychainItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SealedKeychainItem.swift; sourceTree = "<group>"; };
 		FDC3378573C0E6786524BF24 /* TVCredentialStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVCredentialStoreTests.swift; sourceTree = "<group>"; };
@@ -155,6 +157,7 @@
 				EF83C652BA3DFE6ED3A6A17A /* ProgramSheet.swift */,
 				18D1A2BAF39645C71E580656 /* RecorderRulesScreen.swift */,
 				E6AFD9E18DB27397EB168352 /* RecordingsScreen.swift */,
+				F476C2E38084DBC8839AC7F2 /* RemoteView.swift */,
 				707BB81A9C87370E84230350 /* ReservationSheet.swift */,
 				259E325C2D165A03538F3DC2 /* ReservationsScreen.swift */,
 				FB445B0514CC4F3C6F6EAA8C /* SealedKeychainItem.swift */,
@@ -365,6 +368,7 @@
 				F093A045622CAE09A8460F71 /* ProgramSheet.swift in Sources */,
 				A894B26BCF13D0365B5BDA82 /* RecorderRulesScreen.swift in Sources */,
 				4E614A1444FEAA3509D42906 /* RecordingsScreen.swift in Sources */,
+				1920E1768D76AFC60EBBCFF2 /* RemoteView.swift in Sources */,
 				792EE2D96B041FC466A0A178 /* ReservationSheet.swift in Sources */,
 				FE5A9FB3F054286E80D406BB /* ReservationsScreen.swift in Sources */,
 				91C31A6252CFB13FD075FF63 /* SealedKeychainItem.swift in Sources */,
