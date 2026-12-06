@@ -198,6 +198,8 @@ app has started, and runs the worker itself in the demo. With more than one devi
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 ```
 
+The store's pictures are taken from the demo by `scripts/screenshots/capture.sh`, on an emulator only (`scripts/screenshots/README.md`); `ScreenshotTests` skips itself in an ordinary run.
+
 The tests of the pane beside a list run only on a window 840 dp wide or more and skip themselves on a narrower one. An
 emulator is made that wide with `adb shell wm size 1280x800` and `adb shell wm density 160`, and put back with
 `adb shell wm size reset` and `adb shell wm density reset`. The tests that turn the device turn the display itself a
