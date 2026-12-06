@@ -240,6 +240,8 @@ upload key, sign it with the debug key:
 That came to 76 MB. Of it, ICU's data for Foundation's dates and text is 38 MB: RecorderKit words dates in Japanese
 through `DateFormatter`, which needs it.
 
+The icon (the adaptive icon's layers and `app/src/main/ic_launcher-playstore.png`) and the listing's feature graphic, `store/feature-graphic.png` (1024 x 500, without alpha, as Play asks), are drawn by the same script, `app/scripts/icon.swift` in the iOS app's folder, from one emblem.
+
 Swift's main actor needs the app's help on Android: nothing runs Swift's main queue there, so a job on the main
 actor, where much of RecorderKit runs, would wait for ever. Foundation's run loop serves the main queue when it runs
 on the main thread, so while the app is on screen, while a call to Swift is out, and while a step of a bulk job is
