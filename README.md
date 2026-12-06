@@ -76,6 +76,8 @@ uv run python -m bdzbridge     # http://127.0.0.1:8000/ （LAN に出すなら B
 - レコーダー: BDZ-FBT4100（2021 年モデル）。他の機種は `description.xml` の `EPG_CAP` が `01` であれば番組表も取れる見込みですが未確認です。
 - テレビ: BRAVIA XRJ-65X95K（Android 12）。ヘルパーで確かめたことと、まだのことは `helper/README.md` にあります。他の機種は未確認です。
 
+他の機種での動作報告は、[動作報告のページ](https://blog.hiroaki.jp/recbridge/compatibility/)で受け付けています。届いた報告は、機種ごとの数で見られます。
+
 ## 再生について
 
 録画番組をスマホで観る機能はありません。録画番組の配信は DTCP-IP の保護下にあり、本ソフトは扱いません。レコーダー自身が申告している配信形式もほぼすべて DTCP-IP 付きです（`docs/upnp/connectionmanager-answers.txt`）。
