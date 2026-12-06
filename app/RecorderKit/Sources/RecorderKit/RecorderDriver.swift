@@ -290,6 +290,10 @@ public final class RecorderDriver: LinkDriver {
             onDisk = asked
         }
         guard inMemory == .another || onDisk == .another else { return true }
+        // The wireless MAC was read from the last recorder, whatever is kept of the wired one -- none, or one the
+        // reader typed -- and this one may not say its own (`attach` reads it after this): left, it would wake the
+        // last recorder. The wired one goes only when it is not this recorder's, which its UDN says.
+        recorderHost(owner)?.forgetWirelessMAC()
         if let mac = link.session.mac, !recorder.hasMAC(mac) { recorderHost(owner)?.forgetMac() }
         guard onDisk == .another else { return true }
         // A USB disk known goes where the cache goes, from memory as well: one the session still holds was learned
@@ -634,7 +638,9 @@ public final class RecorderDriver: LinkDriver {
     /// cancelled, so a waking that comes to nothing so is one whose client was retired. Nor does it say anything
     /// when its time is up before that probe, the recorder let go of during its last wait.
     public func wakeAndAttach(_ link: DeviceLink, client: any LinkClient) async -> Bool {
-        guard link.session.unreachable, link.session.mac != nil else { return false }
+        // Either MAC is enough to wake by, as it is for the packet the attempt sends: one on Wi-Fi may be known by
+        // its wireless MAC alone.
+        guard link.session.unreachable, canWake(link) else { return false }
         let began = link.generation
         sendPacket(link)   // again: the attempt sends one too, and a second costs nothing
         let owner = link.owner

@@ -492,11 +492,13 @@ final class SessionStateTests: XCTestCase {
     }
 
     /// A recorder's wireless MAC is kept beside the other, and none for an empty one, the all-zero one or anything
-    /// that is not a MAC, which also takes one kept away. The packet goes to both, the other first and the same one
-    /// once; either is enough to wake by, and forgetting the MAC forgets both.
+    /// that is not a MAC, which leaves one kept as it was: a recorder can answer none for a while. Another one
+    /// reported takes its place. The packet goes to both, the other first and the same one once; either is enough
+    /// to wake by. Forgetting the wireless MAC leaves the other, and forgetting the MAC forgets both.
     func testTheWirelessMACIsKeptBesideTheOther() {
         let session = SessionState(mac: "f8:4e:17:00:00:01")
-        for none in ["", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "not a mac"] {
+        let nones = ["", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "not a mac"]
+        for none in nones {
             XCTAssertFalse(session.remember(wirelessMac: none), none)
             XCTAssertNil(session.wirelessMac, none)
         }
@@ -504,8 +506,15 @@ final class SessionStateTests: XCTestCase {
 
         XCTAssertTrue(session.remember(wirelessMac: "F8-4E-17-00-00-02"))
         XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01", "f8:4e:17:00:00:02"])
-        XCTAssertFalse(session.remember(wirelessMac: ""), "a recorder that now reports none")
-        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01"], "a wireless MAC no longer reported was kept")
+        for none in nones {
+            XCTAssertFalse(session.remember(wirelessMac: none), "a recorder that now reports none: \(none)")
+            XCTAssertEqual(session.wirelessMac, "f8:4e:17:00:00:02", "an answer of none took the one kept: \(none)")
+        }
+        XCTAssertTrue(session.remember(wirelessMac: "f8:4e:17:00:00:03"))
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01", "f8:4e:17:00:00:03"], "another was not kept")
+
+        session.forgetWirelessMac()
+        XCTAssertEqual(session.macsToWake, ["f8:4e:17:00:00:01"])
 
         XCTAssertTrue(session.remember(wirelessMac: "f8:4e:17:00:00:02"))
         session.forgetMac()

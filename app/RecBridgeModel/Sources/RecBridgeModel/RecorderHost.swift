@@ -229,19 +229,51 @@ final class RecorderHost: RecorderLinkHost {
 
     /// Keeps a MAC for waking the recorder. Anything that is not one is ignored rather than stored, so a
     /// half-typed address never replaces a good one. Returns whether it was kept.
+    ///
+    /// In the demo the session alone changes, as with the other MACs here: what the phone keeps for waking the
+    /// real recorder stays as it was through the demo, whatever is typed in it or reported by the invented
+    /// recorder, and the session takes it up again as the demo ends (`AppModel.endDemo`).
     @discardableResult
     func remember(mac text: String) -> Bool {
         guard session.remember(mac: text), let normalised = session.mac else { return false }
-        model?.defaults.set(normalised, forKey: DefaultsKey.recorderMac)
+        if !demo { model?.defaults.set(normalised, forKey: DefaultsKey.recorderMac) }
         return true
     }
 
+    /// A MAC the reader typed, kept as `remember(mac:)` keeps one. One other than the MAC kept is another
+    /// recorder's for all the app can tell, and the wireless MAC read beside the one kept goes with it
+    /// (`forgetWirelessMAC`). The same MAC again, however it is written, and text that is not kept, forget nothing.
+    /// Returns whether it was kept.
+    @discardableResult
+    func typed(mac text: String) -> Bool {
+        let before = session.mac.flatMap(WakeOnLan.normalise)
+        guard remember(mac: text) else { return false }
+        if session.mac != before { forgetWirelessMAC() }
+        return true
+    }
+
+    /// Forgets the MACs, and where the wired one was read. In the demo the session's alone (`remember(mac:)`).
     func forgetMac() {
         session.forgetMac()
-        guard let defaults = model?.defaults else { return }
+        guard !demo, let defaults = model?.defaults else { return }
         defaults.removeObject(forKey: DefaultsKey.recorderMac)
         defaults.removeObject(forKey: DefaultsKey.recorderMacHost)
         defaults.removeObject(forKey: DefaultsKey.recorderWirelessMac)
+    }
+
+    /// Forgets the wireless MAC alone: another recorder answered, or the reader typed another wired MAC, and the
+    /// one kept was read beside the last one's. In the demo the session's alone (`remember(mac:)`).
+    func forgetWirelessMAC() {
+        session.forgetWirelessMac()
+        guard !demo else { return }
+        model?.defaults.removeObject(forKey: DefaultsKey.recorderWirelessMac)
+    }
+
+    /// The wireless MAC kept for the real recorder, taken up by the session again as the demo ends: the demo's
+    /// session had none, its invented recorder having none, and the defaults kept the real one through it.
+    func takeUpTheWirelessMACKept() {
+        guard let kept = model?.defaults.string(forKey: DefaultsKey.recorderWirelessMac) else { return }
+        session.remember(wirelessMac: kept)
     }
 
     /// The recordings and the keyword conditions, read from a recorder that has taken the place of another
@@ -310,16 +342,13 @@ final class RecorderHost: RecorderLinkHost {
         if remember(mac: text), !demo { defaults.set(host, forKey: DefaultsKey.recorderMacHost) }
     }
 
-    /// The wireless MAC, kept or, when the recorder reported none, taken away, for the next launch and the runs
-    /// with no screen as well. Not the demo's: the invented recorder has none, and what is kept of the real one
-    /// stays through the demo, as its other MAC is put back as it ends.
+    /// The wireless MAC, kept in the place of the one kept, for the next launch and the runs with no screen as
+    /// well. An answer of none leaves the one kept, which is this recorder's by now: another recorder's went as it
+    /// answered (`RecorderDriver.settle`), before this is asked. Not the demo's: the invented recorder has none,
+    /// and what is kept of the real one stays through the demo, to be taken up again as it ends.
     func keepWirelessMAC(_ text: String) {
-        guard !demo, let defaults = model?.defaults else { return }
-        if session.remember(wirelessMac: text), let mac = session.wirelessMac {
-            defaults.set(mac, forKey: DefaultsKey.recorderWirelessMac)
-        } else {
-            defaults.removeObject(forKey: DefaultsKey.recorderWirelessMac)
-        }
+        guard !demo, session.remember(wirelessMac: text), let mac = session.wirelessMac else { return }
+        model?.defaults.set(mac, forKey: DefaultsKey.recorderWirelessMac)
     }
 
     /// Written down either way, for the overnight run and the next launch to read, and told to the model, for

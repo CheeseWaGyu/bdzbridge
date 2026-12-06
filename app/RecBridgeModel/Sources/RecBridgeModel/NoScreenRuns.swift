@@ -115,6 +115,7 @@ public enum BackgroundWork {
         return await refresh(client: RecorderClient(host: host, transport: surroundings.transport(host)), store: store,
                              mac: defaults.string(forKey: DefaultsKey.recorderMac),
                              wirelessMac: defaults.string(forKey: DefaultsKey.recorderWirelessMac),
+                             sendingPacketsBy: surroundings.sendPacket,
                              givesTheGuide: guideSource(in: surroundings) == .recorder,
                              telling: .through(surroundings), told: KeptOnce.recorder(in: defaults).reading,
                              nextRun: nextNightlyRun())
@@ -198,6 +199,7 @@ public enum BackgroundWork {
         let (sending, _) = await sendWaiting(client: client, store: store,
                                              mac: defaults.string(forKey: DefaultsKey.recorderMac),
                                              wirelessMac: defaults.string(forKey: DefaultsKey.recorderWirelessMac),
+                                             sendingPacketsBy: surroundings.sendPacket,
                                              told: kept.reading, nextRun: nextNightlyRun()) { sending, news in
             if case .sent(let outcome) = sending { await notifications.queueFlushed(outcome) }
             if news.heldBackIsNews { await notifications.queueHeldBack() }
@@ -277,7 +279,8 @@ public enum BackgroundWork {
     }
 
     /// The recorder's part of the overnight run with its client and cache handed in, which is what most of the
-    /// tests give it. They hand it no MAC, for the reason they hand `sendWaiting` none.
+    /// tests give it. They hand it no MAC, for the reason they hand `sendWaiting` none. `send` is how the packet
+    /// goes to each MAC, as `sendWaiting` has it.
     ///
     /// The run and its order are the driver's (`RecorderDriver.refreshWithNoScreen`): the packet is handed to
     /// it, and each thing it hands over is told here as it comes. What to tell, and what to keep back -- once
@@ -287,12 +290,14 @@ public enum BackgroundWork {
     /// as well: whether the recorder is the device this home's guide is fetched from, which the entry says
     /// (`guideSource(in:)`), and whoever else asks says too.
     public static func refresh(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
+                               sendingPacketsBy send: @escaping PacketSending = packetOnTheLAN,
                                givesTheGuide: Bool, telling: Telling,
                                told: @escaping @Sendable () -> ToldOnce = { ToldOnce() },
                                nextRun: Date? = nil) async -> Bool {
         await RecorderDriver.refreshWithNoScreen(client, store: store, givesTheGuide: givesTheGuide, told: told,
                                                  nextRun: nextRun,
-                                                 sendPacket: packet(for: client, macs: [mac, wirelessMac])) { found in
+                                                 sendPacket: packet(for: client, macs: [mac, wirelessMac],
+                                                                    sentBy: send)) { found in
             switch found {
             case .heldBack: await telling.heldBack()
             case .queue(let outcome): await telling.flushed(outcome)
@@ -321,7 +326,8 @@ public enum BackgroundWork {
 
     /// The Shortcuts action's sending with its client and cache handed in, which is what most of the tests give
     /// it. They hand it no MAC: the packet goes out from here (`packet`) and not through `Surroundings`, so one
-    /// handed in is sent on whatever network the tests are run on.
+    /// handed in is sent on whatever network the tests are run on, unless a way of sending of the test's own is
+    /// handed in with it (`sendingPacketsBy`), as the entries hand on theirs (`NoScreenSurroundings.sendPacket`).
     ///
     /// The sending and its order are the driver's (`RecorderDriver.sendWithNoScreen`), which reads the queue
     /// before anything goes on the network; what it came to is said here as the action's own `Sending`.
@@ -338,12 +344,15 @@ public enum BackgroundWork {
     /// entry posts and keeps them; whether there is anything to tell is the driver's
     /// (`RecorderDriver.sendWithNoScreen`).
     public static func sendWaiting(client: RecorderClient, store: GuideStore, mac: String?, wirelessMac: String? = nil,
+                                   sendingPacketsBy send: @escaping PacketSending = packetOnTheLAN,
                                    told: @escaping @Sendable () -> ToldOnce, nextRun: Date?, now: Date = Date(),
                                    tell: @escaping @Sendable (NoScreenSending, NoScreenTold) async -> Void) async
         -> (sending: Sending, news: NoScreenTold) {
         let (came, news) = await RecorderDriver.sendWithNoScreen(client, store: store, told: told, nextRun: nextRun,
                                                                  now: now,
-                                                                 sendPacket: packet(for: client, macs: [mac, wirelessMac]),
+                                                                 sendPacket: packet(for: client,
+                                                                                    macs: [mac, wirelessMac],
+                                                                                    sentBy: send),
                                                                  tell: tell)
         let sending: Sending = switch came {
         case .nothingWaiting: .nothingWaiting
@@ -354,19 +363,25 @@ public enum BackgroundWork {
         return (sending, news)
     }
 
+    /// How a magic packet goes to one MAC for the recorder at an address, and whether it went out.
+    public typealias PacketSending = @Sendable (_ mac: String, _ host: String) -> Bool
+
+    /// The packet onto the LAN, to the addresses the recorder at `host` is reached by: how the app's runs send it
+    /// (`NoScreenSurroundings.sendPacket`).
+    public static let packetOnTheLAN: PacketSending = { mac, host in
+        WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host)) > 0
+    }
+
     /// The magic packet for the recorder the client asks, to each MAC the app wrote down the last time it
     /// reached it -- the wired one and the wireless one, since it does not say which it is on the network by --
-    /// and whether one went out: without a MAC there is nothing to send and nothing to wait for.
-    /// It goes before the first probe (`RecorderDriver.reachWithNoScreen`), which saves five seconds the
+    /// each sent by `send`, and whether one went out: without a MAC there is nothing to send and nothing to wait
+    /// for. It goes before the first probe (`RecorderDriver.reachWithNoScreen`), which saves five seconds the
     /// Shortcuts action can ill afford: how long the system lets it run in the background is not published.
-    private static func packet(for client: RecorderClient, macs: [String?]) -> @Sendable () -> Bool {
+    private static func packet(for client: RecorderClient, macs: [String?],
+                               sentBy send: @escaping PacketSending) -> @Sendable () -> Bool {
         let host = client.host
         let macs = macs.compactMap { $0 }
-        return {
-            macs.reduce(false) { went, mac in
-                WakeOnLan.wake(mac, addresses: WakeOnLan.addresses(forRecorderAt: host)) > 0 || went
-            }
-        }
+        return { macs.reduce(false) { went, mac in send(mac, host) || went } }
     }
 
     /// What the action says with the television's sending beside the recorder's. With none -- no television
@@ -452,7 +467,8 @@ extension BackgroundWork.Telling {
 
 /// What a run with no screen reaches of the platform it runs on, having no model to ask: what the screens saved,
 /// the guide's folder, the way to each device, where the television's registration and the helper's token are
-/// kept, and the notifications. The app hands in its own (`NoScreenSurroundings.app`), and a test its own.
+/// kept, the notifications, and how the recorder's magic packet goes, which only a test changes from the LAN. The
+/// app hands in its own (`NoScreenSurroundings.app`), and a test its own.
 ///
 /// Handed to both parts of a run, each in a task of its own, and Sendable by hand for that: `UserDefaults` is not
 /// marked so, and Apple's page for it says that it "is thread-safe, and you can use the same object in multiple
@@ -478,6 +494,9 @@ public struct NoScreenSurroundings: @unchecked Sendable {
     let tvHelperTokens: any TVHelperTokenStore
     /// What a run posts and takes away for the reader to see.
     let notifications: Notifications
+    /// How a run's magic packet goes to the recorder: onto the LAN (`BackgroundWork.packetOnTheLAN`), unless a test
+    /// puts a way of its own here, which sends nothing on the network the test is run on.
+    var sendPacket: BackgroundWork.PacketSending = BackgroundWork.packetOnTheLAN
 
     public init(defaults: UserDefaults, folder: @escaping @Sendable () throws -> URL,
                 transport: @escaping @Sendable (_ host: String) -> any HTTPTransport,

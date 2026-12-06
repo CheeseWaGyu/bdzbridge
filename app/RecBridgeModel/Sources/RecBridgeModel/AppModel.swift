@@ -106,7 +106,7 @@ public final class AppModel {
     /// read it through the properties below, which cannot be set.
     ///
     /// What happened is the model's to say, not a screen's, since some of it has more to it than the session
-    /// keeps: `forgetMac()` here also takes the MAC out of the defaults the overnight run reads.
+    /// keeps: `forgetMac()` here also takes the MAC out of the defaults the overnight run reads, outside the demo.
     public var session: SessionState { recorder.session }
 
     public var info: RecorderDescription? { session.info }

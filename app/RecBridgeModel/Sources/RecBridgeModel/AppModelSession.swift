@@ -33,9 +33,10 @@ extension AppModel {
     /// True once a MAC is known, which is what a magic packet needs.
     var canWake: Bool { session.canWake }
 
-    /// Keeps a MAC for waking the recorder, as its host does (`RecorderHost.remember`). Whether it was kept.
+    /// Keeps a MAC the reader typed for waking the recorder, as its host does (`RecorderHost.typed(mac:)`): another
+    /// than the one kept forgets the wireless MAC read beside that one. Whether it was kept.
     @discardableResult
-    public func remember(mac text: String) -> Bool { recorderHost.remember(mac: text) }
+    public func remember(mac text: String) -> Bool { recorderHost.typed(mac: text) }
 
     public func forgetMac() { recorderHost.forgetMac() }
 

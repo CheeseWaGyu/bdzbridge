@@ -14,8 +14,8 @@ import XCTest
 /// is what the entry adds to it. The app's own hand-in -- the standard defaults, its folder,
 /// the real sessions, the Keychain and `Notify` -- is reached by no test.
 ///
-/// No MAC is saved for the recorder when an entry runs: the entries send their packet themselves, not through the
-/// model, and one saved would put a packet on the network this is run on (`handedIn`).
+/// The entries send their packet themselves, not through the model, by the way of sending one they are handed
+/// (`NoScreenSurroundings.sendPacket`): here one that puts nothing on the network this is run on (`handedIn`).
 @MainActor
 final class NoScreenEntryTests: XCTestCase {
     // MARK: - nothing to do
@@ -131,6 +131,37 @@ final class NoScreenEntryTests: XCTestCase {
         XCTAssertEqual(posted.all, [Posted.Posting(post: .recorder(notYet: nil, withdraws: false), kept: another)],
                        "told a second night")
         XCTAssertEqual(KeptOnce.recorder(in: bench.defaults).read(), another)
+    }
+
+    // MARK: - the packet
+
+    /// Both entries wake the recorder at both the MACs the screens wrote down, the wired one first and then the
+    /// wireless one, since the recorder does not say which it is on the network by: each to the recorder's
+    /// address, once, the recorder answering at once. Something waits, so that the Shortcuts action has something
+    /// to send.
+    func testBothEntriesWakeTheRecorderAtBothTheMACsKept() async throws {
+        let (bench, recorder, _) = try await connectedHome()
+        let wireless = "f8:4e:17:00:00:0a"
+        for entry in ["the overnight run", "the Shortcuts action"] {
+            try await GuideStore(path: bench.guidePath).queue(waiting(entry, startingIn: 120, programme: 4321))
+            var (surroundings, _, _) = handedIn(bench, recorder: recorder)
+            bench.defaults.set(WhichRecorderTests.firstsMAC, forKey: DefaultsKey.recorderMac)
+            bench.defaults.set(wireless, forKey: DefaultsKey.recorderWirelessMac)
+            let packets = Packets()
+            surroundings.sendPacket = { packets.send($0, for: $1) }
+
+            if entry == "the overnight run" {
+                _ = await BackgroundWork.refreshNow(in: surroundings)
+            } else {
+                let sending = await BackgroundWork.sendWaiting(in: surroundings)
+                guard case .sent = sending else { return XCTFail("not sent: \(sending)") }
+            }
+
+            XCTAssertEqual(packets.all, ["\(WhichRecorderTests.firstsMAC) for \(Bench.host)",
+                                         "\(wireless) for \(Bench.host)"], entry)
+            expectEqual(try await GuideStore(path: bench.guidePath).pendingReservations(), [],
+                        "what waited was not sent by \(entry)")
+        }
     }
 
     // MARK: - the Shortcuts action's sending
@@ -266,17 +297,18 @@ final class NoScreenEntryTests: XCTestCase {
     /// -- none, unless a test registers one -- and the notifications of a record of what was posted (`Posted`).
     /// What an entry reached of these is noted in order (`Reached`).
     ///
-    /// The recorder's MAC is taken out first: a connect the test made may have written down the one its recorder
-    /// reported, and a run with no screen sends its packet to it itself.
+    /// A packet goes nowhere: the way of sending one sends none and says none went
+    /// (`NoScreenSurroundings.sendPacket`), so that a MAC a connect the test made wrote down neither reaches the
+    /// network this is run on nor has a run wait for the recorder to come up. A test of the packet puts its own
+    /// way in (`Packets`).
     private func handedIn(_ bench: Bench, recorder: any HTTPTransport = SilentRecorder(),
                           television: any HTTPTransport = NoTelevision(),
                           credentials: any TVCredentialStore = MemoryTVCredentials(),
                           helperTokens: any TVHelperTokenStore = MemoryTVHelperToken())
         -> (surroundings: NoScreenSurroundings, reached: Reached, posted: Posted) {
-        bench.defaults.removeObject(forKey: DefaultsKey.recorderMac)
         let reached = Reached(), posted = Posted()
         let folder = bench.folder
-        let surroundings = NoScreenSurroundings(
+        var surroundings = NoScreenSurroundings(
             defaults: bench.defaults,
             folder: {
                 reached.note("folder")
@@ -292,6 +324,7 @@ final class NoScreenEntryTests: XCTestCase {
             },
             tvCredentials: credentials, tvHelperTokens: helperTokens,
             notifications: posted.notifications(keptIn: bench.defaults))
+        surroundings.sendPacket = { _, _ in false }
         return (surroundings, reached, posted)
     }
 
@@ -336,6 +369,20 @@ final class NoScreenEntryTests: XCTestCase {
         var row = row
         row.target = .tv
         return row
+    }
+}
+
+/// The magic packets an entry sent through the way handed to it (`NoScreenSurroundings.sendPacket`), in order, each
+/// as its MAC and the address it was for: put down and said to have gone out, and sent nowhere.
+private final class Packets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sent: [String] = []
+
+    var all: [String] { lock.withLock { sent } }
+
+    func send(_ mac: String, for host: String) -> Bool {
+        lock.withLock { sent.append("\(mac) for \(host)") }
+        return true
     }
 }
 
