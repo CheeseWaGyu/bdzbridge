@@ -63,9 +63,12 @@ public enum BackgroundWork {
     /// behind, by the television's own rule, as the app's fetch as it starts asks for it
     /// (`TVHelperGuide.refreshWithNoScreen`). The helper is reached at the television's address, by the way to
     /// the television handed in, with its token where the platform keeps it, and the cache is opened directly.
-    /// The time the fetch tells is written where the settings read it, as the recorder's night writes its own
-    /// (`keepWhenAGuideWasFetched`). Nothing is posted, as nothing is for the recorder's guide. Nothing is
-    /// opened, asked or written in the demo, where the recorder gives the guide, and with no cache.
+    /// The television at that address is asked first which it is, through a client made as the sending's is
+    /// (`sendToTheTelevisionNow`), and held against the MAC saved with it: unless it is the television saved, the
+    /// helper is asked nothing and nothing is written. The time the fetch tells is written where the settings read
+    /// it, as the recorder's night writes its own (`keepWhenAGuideWasFetched`). Nothing is posted, as nothing is
+    /// for the recorder's guide. Nothing is opened, asked or written in the demo, where the recorder gives the
+    /// guide, and with no cache.
     private static func fetchTheTelevisionsGuideNow(in surroundings: NoScreenSurroundings) async -> Bool {
         let defaults = surroundings.defaults
         guard !DemoData.on(in: defaults), guideSource(in: surroundings) == .tv,
@@ -75,7 +78,10 @@ public enum BackgroundWork {
         }
         let client = TVHelperClient(host: host, transport: surroundings.tvTransport(host),
                                     tokens: surroundings.tvHelperTokens)
-        return await TVHelperGuide.refreshWithNoScreen(client, store: store) {
+        let television = ScalarClient(host: host, transport: surroundings.tvTransport(host),
+                                      credentials: surroundings.tvCredentials)
+        return await TVHelperGuide.refreshWithNoScreen(client, store: store, television: television,
+                                                       knownAs: defaults.string(forKey: DefaultsKey.tvMac)) {
             keepWhenAGuideWasFetched(at: $0, in: surroundings.defaults)
         }
     }

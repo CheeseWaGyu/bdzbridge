@@ -182,8 +182,9 @@ public final class TVDriver: LinkDriver {
     }
 
     /// Who answers at the client's address, as the first ask of an attach and the check before an operation
-    /// both ask it.
-    private enum Answering {
+    /// both ask it, and as a run with no screen and the helper's guide ask it before anything that carries a
+    /// registration goes there (`whoAnswers(_:knownAs:timeout:)`).
+    enum Answering {
         /// The television saved, or one the session cannot tell from it: the MAC it wakes on, normalised,
         /// empty when it gives none.
         case saved(String)
@@ -198,8 +199,35 @@ public final class TVDriver: LinkDriver {
     /// check read it each in its own way.
     private func whoAnswers(_ client: ScalarClient, on link: DeviceLink,
                             timeout: TimeInterval?) async throws -> Answering {
-        let identity = (try await client.wakeOnLANAddress(timeout: timeout)).flatMap(WakeOnLan.normalise) ?? ""
+        let identity = try await Self.identity(of: client, timeout: timeout)
         return link.session.recognises(identity: identity) == .another ? .another : .saved(identity)
+    }
+
+    /// The same ask, held against `mac`, the MAC saved with the television, by the same rule
+    /// (`SessionState.recognition(of:knownAs:)`): for what has no session to ask -- a run with no screen -- or
+    /// asks beside the link and leaves it as it stands (the helper's guide, `TVHelperGuide.fetchTypes`). No MAC
+    /// saved, or none given, is not another. What else comes back is thrown, as above.
+    nonisolated static func whoAnswers(_ client: ScalarClient, knownAs mac: String?,
+                                       timeout: TimeInterval?) async throws -> Answering {
+        let identity = try await identity(of: client, timeout: timeout)
+        return SessionState.recognition(of: identity, knownAs: mac) == .another ? .another : .saved(identity)
+    }
+
+    /// The MAC the television at `client`'s address wakes on, normalised, and empty when it gives none. The
+    /// method needs no registration, and the client sends it with no cookie (`ScalarClient.wakeOnLANAddress`).
+    private nonisolated static func identity(of client: ScalarClient, timeout: TimeInterval?) async throws -> String {
+        (try await client.wakeOnLANAddress(timeout: timeout)).flatMap(WakeOnLan.normalise) ?? ""
+    }
+
+    /// A client for the television at `host` that is none of the link's, for a read that is to leave the link
+    /// as it stands -- its client, when its device last answered, what its check heard, its line -- as the
+    /// helper's guide's ask of who answers at the helper's address does (`TVHelperGuide.fetch`). Made as the
+    /// link's are, on the link's way to the television and with the driver's registration store, and enrolled
+    /// among none of the link's clients, so that a let-go retires nothing of it: whoever asks through it asks the
+    /// link afterwards whether the television was let go of meanwhile. Nil with the link gone.
+    func clientBesideTheLink(at host: String) -> ScalarClient? {
+        guard let link else { return nil }
+        return ScalarClient(host: host, transport: link.environment.transport(host), credentials: credentials)
     }
 
     /// Whether the first ask of an attach failing with `error` is the television not being there, to the
