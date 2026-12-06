@@ -69,14 +69,61 @@ final class WakeOnLanTests: XCTestCase {
         XCTAssertNil(WakeOnLan.magicPacket(for: "nope"))
     }
 
-    func testWhereToSendForARecorderOnTheOtherSideOfAVpn() {
-        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63")
-        // its own subnet's broadcast and its own address, because a device on a VPN cannot work the home
-        // subnet out from its own interfaces and nothing routes the all-ones address
-        XCTAssertTrue(addresses.contains("192.0.2.255"), "\(addresses)")
-        XCTAssertTrue(addresses.contains("192.0.2.63"), "\(addresses)")
-        XCTAssertTrue(addresses.contains("255.255.255.255"), "\(addresses)")
-        XCTAssertEqual(Set(addresses).count, addresses.count, "no address twice")
+    private func wifi(_ address: String, _ mask: String = "255.255.255.0") -> LocalNetwork.Interface {
+        LocalNetwork.Interface(name: "en0", address: address, netmask: mask, broadcasts: true)
+    }
+
+    private func assertNoAddressTwice(_ addresses: [String], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(Set(addresses).count, addresses.count, "no address twice: \(addresses)", file: file, line: line)
+    }
+
+    func testARecorderOnTheWifiIsWokenBySubnetBroadcastThenAllOnesThenItself() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [wifi("192.0.2.7")])
+        XCTAssertEqual(addresses, ["192.0.2.255", "255.255.255.255", "192.0.2.63"])
+    }
+
+    func testARecorderOnAWiderSubnetIsBroadcastToByTheRealMask() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [wifi("192.0.2.200", "255.255.254.0")])
+        XCTAssertEqual(addresses, ["192.0.3.255", "255.255.255.255", "192.0.2.63"], "not the /24 guess")
+    }
+
+    func testARecorderOnAnotherWifiGetsNothingAddressedToThisDevicesNetwork() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [wifi("198.51.100.7")])
+        XCTAssertEqual(addresses, ["192.0.2.255", "192.0.2.63"])
+        XCTAssertFalse(addresses.contains("198.51.100.255"))
+        XCTAssertFalse(addresses.contains("255.255.255.255"))
+    }
+
+    func testARecorderFromTheOtherSideOfAVpnOrOnCellularAloneIsReachedBySubnetGuessAndAddress() {
+        // `lanInterfaces()` leaves tunnels and cellular out, so a VPN or cellular alone is no interface at all
+        XCTAssertEqual(WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: []), ["192.0.2.255", "192.0.2.63"])
+    }
+
+    func testOnlyTheNetworkThatHoldsTheRecorderIsBroadcastTo() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63",
+                                            on: [wifi("198.51.100.7"), wifi("192.0.2.7")])
+        XCTAssertEqual(addresses, ["192.0.2.255", "255.255.255.255", "192.0.2.63"])
+    }
+
+    func testARecorderKnownByNameIsBroadcastToEveryNetwork() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "recorder.local",
+                                            on: [wifi("198.51.100.7"), wifi("192.0.2.7")])
+        XCTAssertEqual(addresses, ["198.51.100.255", "192.0.2.255", "255.255.255.255", "recorder.local"])
+        assertNoAddressTwice(addresses)
+    }
+
+    func testTwoInterfacesOnOneSubnetBroadcastOnce() {
+        let addresses = WakeOnLan.addresses(forRecorderAt: "192.0.2.63", on: [wifi("192.0.2.7"), wifi("192.0.2.8")])
+        XCTAssertEqual(addresses, ["192.0.2.255", "255.255.255.255", "192.0.2.63"])
+    }
+
+    func testPlacingAHostOnTheInterfaces() {
+        let here = wifi("192.0.2.7"), there = wifi("198.51.100.7")
+        XCTAssertEqual(LocalNetwork.interfaces([here, there], onTheSubnetOf: "192.0.2.63"), [here])
+        XCTAssertEqual(LocalNetwork.interfaces([there], onTheSubnetOf: "192.0.2.63"), [])
+        XCTAssertEqual(LocalNetwork.interfaces([], onTheSubnetOf: "192.0.2.63"), [])
+        XCTAssertNil(LocalNetwork.interfaces([here], onTheSubnetOf: "recorder.local"), "a name cannot be placed")
+        XCTAssertNil(LocalNetwork.interfaces([here], onTheSubnetOf: "2001:db8::1"), "nor an IPv6 address")
         XCTAssertEqual(LocalNetwork.broadcast(forHost: "10.1.2.3"), "10.1.2.255")
         XCTAssertNil(LocalNetwork.broadcast(forHost: "not an address"))
     }

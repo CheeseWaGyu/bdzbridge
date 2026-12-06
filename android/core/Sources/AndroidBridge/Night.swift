@@ -81,18 +81,8 @@ public final class NightRun: Sendable {
     /// An empty one is none saved.
     static func onTheNetwork(_ host: String, of interfaces: [LocalNetwork.Interface]) -> Bool {
         guard !host.isEmpty else { return false }
-        guard let address = packed(host) else { return true }
-        return interfaces.contains { interface in
-            guard let own = packed(interface.address), let mask = packed(interface.netmask) else { return false }
-            return own & mask == address & mask
-        }
-    }
-
-    /// A dotted IPv4 address as a number, as RecorderKit reads the interfaces' own; nil for anything else.
-    private static func packed(_ dotted: String) -> UInt32? {
-        var address = in_addr()
-        guard inet_pton(AF_INET, dotted, &address) == 1 else { return nil }
-        return UInt32(bigEndian: address.s_addr)
+        guard let onIt = LocalNetwork.interfaces(interfaces, onTheSubnetOf: host) else { return true }
+        return !onIt.isEmpty
     }
 }
 

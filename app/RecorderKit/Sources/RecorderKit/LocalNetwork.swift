@@ -138,8 +138,29 @@ public enum LocalNetwork {
         return out
     }
 
-    /// Where to send something that everything on the subnet should hear: the broadcast address of each
-    /// LAN interface's subnet, then 255.255.255.255.
+    /// The interfaces among `interfaces` that are on the subnet `host` belongs to, by each one's own mask, in the
+    /// order given: empty when `host` is an IPv4 address that none of them is on (another Wi-Fi, cellular alone, a
+    /// VPN, no network at all). Nil when `host` is not an IPv4 address, a name or an IPv6 one, which cannot be
+    /// placed without asking somebody: that is not the same answer as "on none", and a caller that must not
+    /// punish a recorder it cannot place tells them apart.
+    public static func interfaces(_ interfaces: [Interface], onTheSubnetOf host: String) -> [Interface]? {
+        guard let target = packed(host) else { return nil }
+        return interfaces.filter { interface in
+            guard let own = packed(interface.address), let mask = packed(interface.netmask) else { return false }
+            return own & mask == target & mask
+        }
+    }
+
+    /// The broadcast address of the subnet `interface` is on, by its own mask.
+    static func broadcast(of interface: Interface) -> String? {
+        guard let address = packed(interface.address), let mask = packed(interface.netmask) else { return nil }
+        return dotted((address & mask) | ~mask)
+    }
+
+    /// The broadcast address of each LAN interface's subnet, then 255.255.255.255: every network this device
+    /// is on. Nothing sends a packet there by default: a packet meant for a recorder goes only to the recorder's
+    /// own network (`WakeOnLan.addresses(forRecorderAt:on:)`), and this is what it falls back to for a recorder
+    /// that is known by a name, whose network cannot be told.
     ///
     /// The subnet's own address comes first because, as far as the kernel's source says, it is the one an
     /// iPhone app may send to. Apple's documentation says broadcasting needs the multicast entitlement, which
@@ -148,22 +169,20 @@ public enum LocalNetwork {
     /// been reported on Apple's forums. So 255.255.255.255 is expected to fail on an iPhone, with
     /// EHOSTUNREACH. It is sent anyway, because a Mac lets it through; `WakeOnLan` logs what each destination
     /// did, which is how a real iPhone settles it.
-    public static func broadcastAddresses() -> [String] {
+    public static func broadcastAddresses(of interfaces: [Interface] = lanInterfaces()) -> [String] {
         var out: [String] = []
-        for interface in lanInterfaces() {
-            guard let address = packed(interface.address), let mask = packed(interface.netmask) else {
-                continue
-            }
-            let broadcast = dotted((address & mask) | ~mask)
-            if !out.contains(broadcast) { out.append(broadcast) }
+        for interface in interfaces {
+            guard let broadcast = broadcast(of: interface), !out.contains(broadcast) else { continue }
+            out.append(broadcast)
         }
         out.append("255.255.255.255")
         return out
     }
 
     /// The broadcast address of the subnet another host is on, read from its address alone: the mask is a
-    /// guess, /24, which is what a home network is. For reaching a recorder from the other side of a VPN, where
-    /// this device's own interfaces say nothing about the subnet the recorder lives in.
+    /// guess, /24, which is what a home network is. For reaching a recorder when none of this device's own
+    /// interfaces is on its subnet (the other side of a VPN, another Wi-Fi), where they say nothing about the
+    /// subnet the recorder lives in; when one is, its real mask is used instead.
     public static func broadcast(forHost host: String) -> String? {
         guard let address = packed(host) else { return nil }
         return dotted(address | 0xFF)
