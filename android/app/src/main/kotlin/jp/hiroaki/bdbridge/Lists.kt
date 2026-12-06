@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -113,7 +114,7 @@ fun ReservationsScreen(search: () -> Unit, openConditions: () -> Unit) {
             StripBar()
         }
     } }, bottomBar = { Line(shown.line, shown.lineIsAProblem) }) { padding ->
-        Box(Modifier.padding(padding)) {
+        RemoteButtonPlace(Modifier.padding(padding)) {
             ListAndDetail(opened != null, close = { opened = null },
                           nothingOpened = {
                               if (!shown.hasNoRecorder && !shown.isEmpty) {
@@ -143,7 +144,7 @@ fun ReservationsScreen(search: () -> Unit, openConditions: () -> Unit) {
                     }
                 }, modifier = Modifier.fillMaxSize()) {
                     // The empty state is the list's one item, so that an empty list can be pulled down as well.
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = remoteRoom())) {
                         if (shown.isEmpty) {
                             item { Box(Modifier.fillParentMaxSize()) { Unavailable(Icons.Outlined.Schedule, shown.emptyTitle, shown.emptyDetail) } }
                         }
@@ -361,7 +362,9 @@ fun RecordingsScreen(search: () -> Unit, openGroup: (GroupItem) -> Unit) {
             // duplicates.
             if (shown.tvNote.isNotEmpty() && !shown.hasNoRecorder && !shown.isLoading && shown.mode != "dups") Line(shown.tvNote, false)
         }) { padding ->
-            Box(Modifier.padding(padding)) {
+            // まとめ's programmes open a page over the whole, not the pane: the list has the width.
+            val besideAPane = shown.mode != "groups"
+            RemoteButtonPlace(Modifier.padding(padding), besideAPane) {
                 // The empty state is the list's one item, so that an empty list can be pulled down as well.
                 val empty = @Composable { Unavailable(Icons.Outlined.VideoLibrary, shown.emptyTitle, shown.emptyDetail) }
                 val anything = !shown.hasNoRecorder && !shown.isLoading &&
@@ -392,8 +395,7 @@ fun RecordingsScreen(search: () -> Unit, openGroup: (GroupItem) -> Unit) {
                                       }
                                   }
                               },
-                              // まとめ's programmes open a page over the whole, not the pane: the list has the width.
-                              beside = shown.mode != "groups") {
+                              beside = besideAPane) {
                     when {
                         shown.hasNoRecorder -> NoRecorderView(Icons.Outlined.VideoLibrary, shown.noRecorder, search)
                         shown.isLoading -> Unavailable(Icons.Outlined.VideoLibrary, shown.loadingTitle, shown.loadingDetail)
@@ -401,13 +403,13 @@ fun RecordingsScreen(search: () -> Unit, openGroup: (GroupItem) -> Unit) {
                             DuplicatesView(pulled, current = if (wide) openedCopy?.id else null, open = openCopy)
                         }
                         shown.mode == "groups" -> pulled {
-                            LazyColumn(Modifier.fillMaxSize()) {
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = remoteRoom())) {
                                 if (shown.groups.isEmpty()) item { Box(Modifier.fillParentMaxSize()) { empty() } }
                                 items(shown.groups, key = { it.id }) { programme -> GroupRowView(programme) { openGroup(programme) } }
                             }
                         }
                         else -> pulled {
-                            LazyColumn(Modifier.fillMaxSize()) {
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = remoteRoom())) {
                                 if (shown.rows.isEmpty()) item { Box(Modifier.fillParentMaxSize()) { empty() } }
                                 items(shown.rows, key = { it.id }) { row ->
                                     RecordingSwipes(row, delete = { scope.launch { RecBridge.act { it.recordings.delete(row.id) } } },

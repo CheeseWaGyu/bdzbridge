@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,7 +131,7 @@ fun GuideScreen(search: () -> Unit, arrange: () -> Unit) {
             StripBar()
         }
     } }) { padding ->
-        Box(Modifier.padding(padding)) {
+        RemoteButtonPlace(Modifier.padding(padding)) {
             val shown = guide.shows == "programmes"
             ListAndDetail(opened != null, close = { opened = null },
                           nothingOpened = {
@@ -283,7 +284,7 @@ private fun Programmes(guide: Guide, logos: Map<Long, ImageBitmap?>, current: St
             position.scrollToItem(opening)
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = position) {
+    LazyColumn(Modifier.fillMaxSize(), state = position, contentPadding = PaddingValues(bottom = remoteRoom())) {
         items(guide.programmes, key = { it.id }) { programme ->
             ProgrammeRow(programme, logos[programme.serviceID], now, current = programme.id == current) {
                 open(programme)

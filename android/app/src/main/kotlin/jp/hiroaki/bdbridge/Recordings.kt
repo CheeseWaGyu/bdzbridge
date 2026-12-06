@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -283,7 +284,8 @@ fun DuplicatesView(pulled: @Composable (@Composable () -> Unit) -> Unit, current
     }
     Column(Modifier.fillMaxSize()) {
         // Pulled down, the recordings are read again from both devices, as everywhere on the screen.
-        Box(Modifier.weight(1f)) { pulled { LazyColumn(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) { pulled { LazyColumn(Modifier.fillMaxSize(),
+                                                       contentPadding = PaddingValues(bottom = remoteRoom())) {
             item(key = "explanation") { Footnote(shown.explanation, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             if (shown.unread.isNotEmpty()) {
                 item(key = "unread") {
@@ -308,7 +310,8 @@ fun DuplicatesView(pulled: @Composable (@Composable () -> Unit) -> Unit, current
             }
         } } }
         if (shown.deleteLabel.isNotEmpty()) {
-            Surface(color = colors.surfaceContainer) {
+            // The remote's button stands above it.
+            Surface(color = colors.surfaceContainer, modifier = Modifier.liftsTheRemoteButton()) {
                 Button(onClick = { scope.launch { RecBridge.act { it.duplicates.delete() } } }, enabled = !shown.deleteHeld,
                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                        modifier = Modifier.fillMaxWidth().padding(12.dp)) { Text(shown.deleteLabel) }

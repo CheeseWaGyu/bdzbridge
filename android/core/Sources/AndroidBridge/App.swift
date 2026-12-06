@@ -255,6 +255,14 @@ public final class RecBridgeApp: Sendable {
     public func registerHelper() async -> HelperRegisterWindow {
         await MainActor.run { HelperRegisterWindow(HelperRegisterState(model: model)) }
     }
+
+    /// The remote's round button, on each tab's screen while there is a device to open it for.
+    public func remoteOffer() -> RemoteOfferWindow { RemoteOfferWindow(model) }
+
+    /// The remote, opened from its button: one opening of it (`RemoteState`), a window of its own ended as it closes.
+    public func remote() async -> RemoteWindow {
+        await MainActor.run { RemoteWindow(RemoteState(model: model)) }
+    }
 }
 
 extension Surroundings {

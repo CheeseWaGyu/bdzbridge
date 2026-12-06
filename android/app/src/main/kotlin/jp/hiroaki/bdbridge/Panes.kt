@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // A wide screen's two panes, which the iOS app, an iPhone's alone, has no form of: the list on the left and what was
@@ -52,6 +54,14 @@ internal fun twoPanes(): Boolean = LocalConfiguration.current.screenWidthDp >= 8
 
 /** How wide the pane beside the list is: about a phone's width, the width the sheets' content is laid out for. */
 private val DetailWidth = 400.dp
+
+/**
+ * How much of a screen's width the pane beside its list takes at the screen's end, its divider with it, where the
+ * screen shows one (`beside`, as `ListAndDetail` is told): nothing on a narrower window. What stands in the list's
+ * lower end corner -- the remote's button -- stands that far in, on the list's side.
+ */
+@Composable
+internal fun paneBeside(beside: Boolean): Dp = if (twoPanes() && beside) DetailWidth + DividerDefaults.Thickness else 0.dp
 
 /**
  * Whether what is open in the pane is held: a request of its own is out. It is the model's rule, the one by which the

@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -112,80 +113,84 @@ fun SearchScreen() {
         }
     } }) { padding ->
         // Above the keyboard, so that what is said of the words typed is not under it: by what the keyboard takes
-        // beyond the bars the padding already answers for.
-        Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
-            ListAndDetail(programme != null || reservation != null || recording != null, close = {
-                programme = null
-                reservation = null
-                recording = null
-            }, nothingOpened = {
-                // What the screen of the scope says, which is where the same rows are found.
-                if (results) {
-                    NothingOpened(Icons.Default.Search, when (shown.scope) {
-                        "guide" -> NothingOpenedSays.programme
-                        "reservations" -> NothingOpenedSays.reservation
-                        else -> NothingOpenedSays.recording
-                    })
-                }
-            }, detail = {
-                // Each by what it was found as, so that nothing of one carries to the next. Listed while the results
-                // of its own scope have it.
-                programmeOpened?.let { (found, windows) ->
-                    key("programme-" + found.row.id) {
-                        ProgrammeSheetView(found.row, windows, inPane = true,
-                                           listed = results && shown.scope == "guide" &&
-                                               shown.programmes.any { it.row.id == found.row.id }) { programme = null }
+        // beyond the bars the padding already answers for. The remote's button is left down behind the keyboard.
+        RemoteButtonPlace(Modifier.padding(padding).consumeWindowInsets(padding)) {
+            Box(Modifier.imePadding().fillMaxSize()) {
+                ListAndDetail(programme != null || reservation != null || recording != null, close = {
+                    programme = null
+                    reservation = null
+                    recording = null
+                }, nothingOpened = {
+                    // What the screen of the scope says, which is where the same rows are found.
+                    if (results) {
+                        NothingOpened(Icons.Default.Search, when (shown.scope) {
+                            "guide" -> NothingOpenedSays.programme
+                            "reservations" -> NothingOpenedSays.reservation
+                            else -> NothingOpenedSays.recording
+                        })
                     }
-                }
-                reservationOpened?.let { (row, window) ->
-                    key("reservation-" + row.id) {
-                        ReservationSheetView(row.title, window, inPane = true,
-                                             listed = results && shown.scope == "reservations" &&
-                                                 shown.reservations.any { it.id == row.id }) { reservation = null }
-                    }
-                }
-                recordingOpened?.let { (row, window) ->
-                    key("recording-" + row.id) {
-                        TitleSheetView(row, window, inPane = true,
-                                       listed = results && shown.scope == "recordings" &&
-                                           shown.recordings.any { it.id == row.id }) { recording = null }
-                    }
-                }
-            }) {
-                when (shown.shows) {
-                    "waiting" -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    "results" -> Column {
-                        // How many, which the iOS screen says under its title: over the results here, where it stays
-                        // as they scroll.
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth()) {
-                            Text(shown.countLine, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }, detail = {
+                    // Each by what it was found as, so that nothing of one carries to the next. Listed while the results
+                    // of its own scope have it.
+                    programmeOpened?.let { (found, windows) ->
+                        key("programme-" + found.row.id) {
+                            ProgrammeSheetView(found.row, windows, inPane = true,
+                                               listed = results && shown.scope == "guide" &&
+                                                   shown.programmes.any { it.row.id == found.row.id }) { programme = null }
                         }
-                        // The logos of the rows of the lists, which the programmes found draw for themselves.
-                        val logos = if (shown.scope == "guide") emptyMap() else rememberLogos(shown.logos)
-                        when (shown.scope) {
-                            "guide" -> FoundProgrammes(shown, if (wide) programme?.row?.id else null) {
-                                open(it, null, null)
+                    }
+                    reservationOpened?.let { (row, window) ->
+                        key("reservation-" + row.id) {
+                            ReservationSheetView(row.title, window, inPane = true,
+                                                 listed = results && shown.scope == "reservations" &&
+                                                     shown.reservations.any { it.id == row.id }) { reservation = null }
+                        }
+                    }
+                    recordingOpened?.let { (row, window) ->
+                        key("recording-" + row.id) {
+                            TitleSheetView(row, window, inPane = true,
+                                           listed = results && shown.scope == "recordings" &&
+                                               shown.recordings.any { it.id == row.id }) { recording = null }
+                        }
+                    }
+                }) {
+                    when (shown.shows) {
+                        "waiting" -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        "results" -> Column {
+                            // How many, which the iOS screen says under its title: over the results here, where it stays
+                            // as they scroll.
+                            Surface(color = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                Text(shown.countLine, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                             }
-                            "reservations" -> LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop()) {
-                                items(shown.reservations, key = { it.id }) { row ->
-                                    ReservationRow(row, logos[row.logo], current = wide && row.id == reservation?.id) {
-                                        open(null, row, null)
+                            // The logos of the rows of the lists, which the programmes found draw for themselves.
+                            val logos = if (shown.scope == "guide") emptyMap() else rememberLogos(shown.logos)
+                            when (shown.scope) {
+                                "guide" -> FoundProgrammes(shown, if (wide) programme?.row?.id else null) {
+                                    open(it, null, null)
+                                }
+                                "reservations" -> LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop(),
+                                                               contentPadding = PaddingValues(bottom = remoteRoom())) {
+                                    items(shown.reservations, key = { it.id }) { row ->
+                                        ReservationRow(row, logos[row.logo], current = wide && row.id == reservation?.id) {
+                                            open(null, row, null)
+                                        }
+                                    }
+                                }
+                                else -> LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop(),
+                                                  contentPadding = PaddingValues(bottom = remoteRoom())) {
+                                    items(shown.recordings, key = { it.id }) { row ->
+                                        val current = wide && row.id == recording?.id
+                                        RecordingRow(row, logo = logos[row.logo], current = current) {
+                                            open(null, null, row)
+                                        }
                                     }
                                 }
                             }
-                            else -> LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop()) {
-                                items(shown.recordings, key = { it.id }) { row ->
-                                    val current = wide && row.id == recording?.id
-                                    RecordingRow(row, logo = logos[row.logo], current = current) {
-                                        open(null, null, row)
-                                    }
-                                }
-                            }
                         }
+                        else -> Unavailable(Icons.Default.Search, shown.title, shown.detail)
                     }
-                    else -> Unavailable(Icons.Default.Search, shown.title, shown.detail)
                 }
             }
         }
@@ -249,7 +254,7 @@ private fun FoundProgrammes(shown: Search, current: String?, open: (FoundProgram
     val now = minuteNow()
     val logos = rememberLogos(shown.logos)
     val strong = SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-    LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listKeptAtItsTop(), contentPadding = PaddingValues(bottom = remoteRoom())) {
         if (shown.moreLine.isNotEmpty()) {
             item(key = "more") { Footnote(shown.moreLine, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
         }

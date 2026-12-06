@@ -101,112 +101,116 @@ fun SettingsScreen(arrange: () -> Unit, readDisclaimer: () -> Unit, setUp: () ->
                     })
     }
     Scaffold(topBar = { TopAppBar(title = { Text(words.title) }) }) { padding ->
-        // Ending above the keyboard, as the search screen does: the recorder's fields and the buttons under them stay in reach.
-        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { Heading(words.recorderHeading) }
-            items(shown.facts) { FactItem(it) }
-            if (shown.standing.isNotEmpty()) item { FactItem(Fact(words.standingLabel, shown.standing)) }
-            item { RecorderFields(shown) }
+        RemoteButtonPlace(Modifier.padding(padding), besideAPane = false) {
+            // Ending above the keyboard, as the search screen does: the recorder's fields and the buttons under them
+            // stay in reach. At its end, its own margin, or the room the remote's button needs where that is more.
+            LazyColumn(Modifier.fillMaxSize().imePadding(),
+                       contentPadding = PaddingValues(bottom = maxOf(24.dp, remoteRoom()))) {
+                item { Heading(words.recorderHeading) }
+                items(shown.facts) { FactItem(it) }
+                if (shown.standing.isNotEmpty()) item { FactItem(Fact(words.standingLabel, shown.standing)) }
+                item { RecorderFields(shown) }
 
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-            item { QualityItem(shown) }
-            item { Footnote(words.defaultQualityFooter, Modifier.padding(horizontal = 16.dp)) }
+                item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                item { QualityItem(shown) }
+                item { Footnote(words.defaultQualityFooter, Modifier.padding(horizontal = 16.dp)) }
 
-            television(shown, check = checkTV, register = { tvSheet = it }, registerHelper = { helperSheet = it })
+                television(shown, check = checkTV, register = { tvSheet = it }, registerHelper = { helperSheet = it })
 
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-            item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { scope.launch { RecBridge.act { it.settings.search() } } }, enabled = !shown.searchHeld,
-                           modifier = Modifier.fillMaxWidth()) { Text(words.searchLabel) }
-                    if (shown.toSearch > 0) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            LinearProgressIndicator(progress = { shown.searched.toFloat() / shown.toSearch }, Modifier.fillMaxWidth())
-                            Footnote(shown.searchingLine)
+                item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = { scope.launch { RecBridge.act { it.settings.search() } } }, enabled = !shown.searchHeld,
+                               modifier = Modifier.fillMaxWidth()) { Text(words.searchLabel) }
+                        if (shown.toSearch > 0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                LinearProgressIndicator(progress = { shown.searched.toFloat() / shown.toSearch }, Modifier.fillMaxWidth())
+                                Footnote(shown.searchingLine)
+                            }
                         }
-                    }
-                    if (shown.outcome.isNotEmpty()) SearchOutcome(shown.outcome, shown.outcomeFailed, shown.outcomeNote, shown.causes)
-                    Footnote(shown.searchFooter)
-                    if (shown.recorders.isNotEmpty()) {
-                        FoundRecordersCard(shown.recorders, shown.canChoose) { host ->
-                            scope.launch { RecBridge.act { it.settings.choose(host) } }
+                        if (shown.outcome.isNotEmpty()) SearchOutcome(shown.outcome, shown.outcomeFailed, shown.outcomeNote, shown.causes)
+                        Footnote(shown.searchFooter)
+                        if (shown.recorders.isNotEmpty()) {
+                            FoundRecordersCard(shown.recorders, shown.canChoose) { host ->
+                                scope.launch { RecBridge.act { it.settings.choose(host) } }
+                            }
                         }
-                    }
-                    if (shown.televisions.isNotEmpty()) {
-                        FoundTelevisionsCard(shown.televisions, shown.televisionsFooter, enabled = true) { host ->
-                            tvSheet = TVSheetRequest(host, connectAtOnce = true, again = false)
+                        if (shown.televisions.isNotEmpty()) {
+                            FoundTelevisionsCard(shown.televisions, shown.televisionsFooter, enabled = true) { host ->
+                                tvSheet = TVSheetRequest(host, connectAtOnce = true, again = false)
+                            }
                         }
                     }
                 }
-            }
 
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-            item {
-                ListItem(headlineContent = { Text(words.channelsLabel) },
-                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                         modifier = Modifier.clickable(onClick = arrange))
-            }
-            item { Footnote(words.channelsFooter, Modifier.padding(horizontal = 16.dp)) }
+                item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                item {
+                    ListItem(headlineContent = { Text(words.channelsLabel) },
+                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                             modifier = Modifier.clickable(onClick = arrange))
+                }
+                item { Footnote(words.channelsFooter, Modifier.padding(horizontal = 16.dp)) }
 
-            item { Heading(words.guideHeading) }
-            if (shown.guideSources.isNotEmpty()) item { GuideSourceItem(shown) }
-            else if (shown.guideSourceAlone.isNotEmpty()) item {
-                FactItem(Fact(words.guideSourceLabel, shown.guideSourceAlone))
-            }
-            items(shown.guide) { FactItem(it) }
-            item {
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        val said = RecBridge.ask { it.settings.refreshGuide() }
-                        if (said.isNotEmpty()) guideFailure = said
+                item { Heading(words.guideHeading) }
+                if (shown.guideSources.isNotEmpty()) item { GuideSourceItem(shown) }
+                else if (shown.guideSourceAlone.isNotEmpty()) item {
+                    FactItem(Fact(words.guideSourceLabel, shown.guideSourceAlone))
+                }
+                items(shown.guide) { FactItem(it) }
+                item {
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val said = RecBridge.ask { it.settings.refreshGuide() }
+                            if (said.isNotEmpty()) guideFailure = said
+                        }
+                    }, enabled = !shown.refreshHeld, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(words.refreshGuideLabel)
                     }
-                }, enabled = !shown.refreshHeld, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(words.refreshGuideLabel)
                 }
-            }
-            if (shown.guideSourceFooter.isNotEmpty()) item {
-                Footnote(shown.guideSourceFooter, Modifier.padding(horizontal = 16.dp))
-            }
-            // What the helper's last fetch said: a line of its own in the error colour, under the note where there is one.
-            if (shown.helperProblem.isNotEmpty()) item {
-                Text(shown.helperProblem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-                     modifier = Modifier.padding(horizontal = 16.dp)
-                         .padding(top = if (shown.guideSourceFooter.isNotEmpty()) 4.dp else 0.dp))
-            }
-
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-            item { Demo(shown) }
-
-            item {
-                ListItem(headlineContent = { Text(shown.tutorialRow) },
-                         trailingContent = {
-                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                         },
-                         modifier = Modifier.clickable(onClick = setUp))
-            }
-
-            item { Heading(words.appHeading) }
-            // Before the version, because it is the one thing here worth reading: what this app writes to the recorder,
-            // it writes for real.
-            item {
-                ListItem(headlineContent = { Text(words.disclaimerLabel) },
-                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                         modifier = Modifier.clickable(onClick = readDisclaimer))
-            }
-            // Selectable, so that it can be copied into a report rather than read off a screen.
-            item { SelectionContainer { FactItem(Fact(words.versionLabel, shown.version)) } }
-
-            if (shown.busy.isNotEmpty()) item {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(shown.busy, style = MaterialTheme.typography.bodyMedium)
+                if (shown.guideSourceFooter.isNotEmpty()) item {
+                    Footnote(shown.guideSourceFooter, Modifier.padding(horizontal = 16.dp))
                 }
-            }
-            // The phone's own, under the recorder's: its cache, which no device said anything of.
-            for (problem in listOf(shown.problem, shown.phoneProblem).filter { it.isNotEmpty() }) item {
-                Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                // What the helper's last fetch said: a line of its own in the error colour, under the note where there is one.
+                if (shown.helperProblem.isNotEmpty()) item {
+                    Text(shown.helperProblem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                         modifier = Modifier.padding(horizontal = 16.dp)
+                             .padding(top = if (shown.guideSourceFooter.isNotEmpty()) 4.dp else 0.dp))
+                }
+
+                item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+                item { Demo(shown) }
+
+                item {
+                    ListItem(headlineContent = { Text(shown.tutorialRow) },
+                             trailingContent = {
+                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                             },
+                             modifier = Modifier.clickable(onClick = setUp))
+                }
+
+                item { Heading(words.appHeading) }
+                // Before the version, because it is the one thing here worth reading: what this app writes to the recorder,
+                // it writes for real.
+                item {
+                    ListItem(headlineContent = { Text(words.disclaimerLabel) },
+                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                             modifier = Modifier.clickable(onClick = readDisclaimer))
+                }
+                // Selectable, so that it can be copied into a report rather than read off a screen.
+                item { SelectionContainer { FactItem(Fact(words.versionLabel, shown.version)) } }
+
+                if (shown.busy.isNotEmpty()) item {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(shown.busy, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                // The phone's own, under the recorder's: its cache, which no device said anything of.
+                for (problem in listOf(shown.problem, shown.phoneProblem).filter { it.isNotEmpty() }) item {
+                    Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
             }
         }
     }

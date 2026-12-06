@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,6 +89,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -161,6 +163,9 @@ internal fun GuideGrid(guide: Guide, logos: Map<Long, ImageBitmap?>, current: St
         }
     }
     val colors = MaterialTheme.colorScheme
+    // Room under the day's end, as a list leaves at its end, so that its last programmes can be moved clear of the
+    // remote's button and the zoom buttons beside it.
+    val room = with(density) { remoteRoom().toPx() }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val gutter = with(density) { Gutter.toPx() }
         val header = with(density) { Header.toPx() }
@@ -169,7 +174,7 @@ internal fun GuideGrid(guide: Guide, logos: Map<Long, ImageBitmap?>, current: St
         val height = constraints.maxHeight - header
         // Told here, before the window below is read, rather than after the composition, so that the first frame is
         // composed with what is in view: the window is all the composition reads of the position.
-        position.fit(width, height, grid.columns.size, columnWidth, grid.minutes)
+        position.fit(width, height, grid.columns.size, columnWidth, grid.minutes, room)
         val window by remember { derivedStateOf { position.window() } }
         Box(Modifier.fillMaxSize().background(colors.surface)
                 .panAndPinch(position, header, grid.smallest.toFloat(), grid.largest.toFloat(), scope)
@@ -178,7 +183,7 @@ internal fun GuideGrid(guide: Guide, logos: Map<Long, ImageBitmap?>, current: St
             HourRuler(grid, position, Modifier.padding(top = Header).width(Gutter).fillMaxHeight())
             StationRuler(grid, window, logos, position, Modifier.padding(start = Gutter).fillMaxWidth().height(Header))
             Box(Modifier.size(Gutter, Header).background(colors.surfaceContainer))
-            ZoomButtons(grid, Modifier.align(Alignment.BottomEnd))
+            ZoomButtons(grid, besideTheRemote = remoteButtonShown(), Modifier.align(Alignment.BottomEnd))
         }
     }
 }
@@ -205,17 +210,20 @@ private class GridPosition(scale: Float, private val density: Float) {
     private var columns by mutableIntStateOf(0)
     private var columnWidth = 1f
     private var minutes = 1440f
+    /** How far past the day's end the body can be moved, in pixels: the room the remote's button needs, or none. */
+    private var room = 0f
     /** Whether fingers are on the grid, when a scale from the model waits for them. */
     var touching = false
     var fling: Job? = null
 
     val perMinute: Float get() = scale * density
     val maxX: Float get() = max(0f, columns * columnWidth - width)
-    val maxY: Float get() = max(0f, minutes * perMinute - height)
+    val maxY: Float get() = max(0f, minutes * perMinute + room - height)
 
-    fun fit(width: Float, height: Float, columns: Int, columnWidth: Float, minutes: Double) {
+    fun fit(width: Float, height: Float, columns: Int, columnWidth: Float, minutes: Double, room: Float) {
         this.columnWidth = columnWidth
         this.minutes = minutes.toFloat()
+        this.room = room
         this.columns = columns
         this.width = width
         this.height = height
@@ -536,10 +544,30 @@ private fun StationRuler(grid: GridDay, window: Window, logos: Map<Long, ImageBi
     }
 }
 
-/** 表示を縮小 and 表示を拡大: a step of the model's each way, held at its bounds, with the time in the middle held still. */
+/** The zoom buttons' circles: their diameter, and the gap between the two as drawn. */
+private val ZoomSize = 40.dp
+private val ZoomGap = 16.dp
+
+/**
+ * 表示を縮小 and 表示を拡大: a step of the model's each way, held at its bounds, with the time in the middle held still.
+ * In the lower end corner. While the remote's button is there they stand to its start side, centred on its height, as
+ * far from it as from each other by what is drawn: the remote's button is in the same place on every screen.
+ *
+ * Each is laid out at the size Material gives what can be tapped (`LocalMinimumInteractiveComponentSize`), 48 dp,
+ * with its circle in the middle (`ZoomButton`), so they are placed by that size: centred on the remote's button by
+ * it, and spaced so that the circles, not the boxes round them, are the gap apart, from each other and from the
+ * remote's button.
+ */
 @Composable
-private fun ZoomButtons(grid: GridDay, modifier: Modifier) {
-    Row(modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ZoomButtons(grid: GridDay, besideTheRemote: Boolean, modifier: Modifier) {
+    val minimum = LocalMinimumInteractiveComponentSize.current
+    val laidOut = if (minimum.isSpecified) maxOf(ZoomSize, minimum) else ZoomSize
+    val round = (laidOut - ZoomSize) / 2
+    val place = if (!besideTheRemote) Modifier.padding(12.dp)
+                else Modifier.padding(end = RemoteButtonMargin + RemoteButtonSize + ZoomGap - round,
+                                      bottom = RemoteButtonMargin + remoteLift() + (RemoteButtonSize - laidOut) / 2)
+    val apart = (ZoomGap - round * 2).coerceAtLeast(0.dp)
+    Row(modifier.then(place), horizontalArrangement = Arrangement.spacedBy(apart)) {
         ZoomButton(Icons.Default.Remove, grid.shrinkLabel, grid.canShrink) { RecBridge.zoom(growing = false) }
         ZoomButton(Icons.Default.Add, grid.growLabel, grid.canGrow) { RecBridge.zoom(growing = true) }
     }
@@ -559,6 +587,6 @@ private fun ZoomButton(icon: ImageVector, label: String, enabled: Boolean, onCli
                     else colors.disabledContainerColor.compositeOver(MaterialTheme.colorScheme.surface),
             contentColor = if (enabled) colors.contentColor else colors.disabledContentColor,
             modifier = Modifier.semantics { role = Role.Button }) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label) }
+        Box(Modifier.size(ZoomSize), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label) }
     }
 }
