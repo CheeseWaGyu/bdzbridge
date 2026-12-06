@@ -14,8 +14,8 @@ import RecorderKit
 /// does is in extensions beside it, one file to a concern: `AppModelSession` (the app's side of the connection:
 /// what the link reaches, coming and going from the foreground), `AppModelSetup` (the demo, the address, the
 /// scan), `AppModelGuide`, `AppModelReservations` (with the queue; the six entries of either device's
-/// reservations are `DeviceHost`'s), `AppModelRecorderRules`, `AppModelRecordings` and `AppModelTV`. Most of what
-/// the screens read of the recorder is the host's, under the names it had here.
+/// reservations are `DeviceHost`'s), `AppModelRecorderRules`, `AppModelRecordings`, `AppModelRemote` and
+/// `AppModelTV`. Most of what the screens read of the recorder is the host's, under the names it had here.
 ///
 /// An extension in another file cannot reach what is private, so much of the state below is internal and
 /// settable. That is for the extensions, not for the screens: nothing outside the `AppModel` files should
@@ -277,6 +277,10 @@ public final class AppModel {
     var demoTV: DemoTV?
     var demoTVCredentials: MemoryTVCredentials?
     var demoTVHost: String?
+    /// The device the reader last turned the remote to in the demo, in place of the one saved, as the demo's
+    /// television's address is in place of the real one's (`lastRemoteDevice`): in memory only, and gone with the
+    /// demo.
+    var demoRemoteDevice: DeviceSlot?
     /// Two connects at once would mean two clients, two magic packets and two conversations with a recorder
     /// that answers 503 to the second. The network monitor can fire at any moment, so this is not academic.
     var connecting: Bool { session.connecting }

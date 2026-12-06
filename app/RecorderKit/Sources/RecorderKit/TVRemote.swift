@@ -4,7 +4,8 @@ import Foundation
 /// IRCC with the registration's cookie (`ScalarClient.sendKey`). A television in standby takes keys and says it
 /// took them, and lights its panel for some of them and not others: of those tried on one, `VolumeUp` and `Home`
 /// left it dark and `Tv` and `TvPower` lit it. The app does not light a panel the reader did not ask to have lit,
-/// so a television that says it is in standby is pressed its power key alone.
+/// so a television that says it is in standby is pressed its power key alone. The power is also read quietly, for
+/// the remote's screen to say before anything is pressed (`power`).
 extension TVDriver {
     /// The name of the power key in a television's list: the key Sony's own app presses to switch a television on,
     /// and off. The one key pressed on a television in standby.
@@ -28,10 +29,10 @@ extension TVDriver {
     /// it, whatever it came to, the power is not known until it is read again.
     ///
     /// Silence on the read is a read's, said and given up on as the link says one; silence on the key may be a
-    /// key that arrived, and is said in the sentence a delete's silence is said in (`mayHaveArrived`), and not
-    /// sent again. Any other answer is said in the television's words, on the line and in the result, and one
-    /// for the cookie puts down that the registration is wanted (`note`). A read or a key that went through
-    /// clears the line of what went wrong.
+    /// key that arrived, and is said as an instruction's silence is said (`instructionMayHaveArrived`), where to
+    /// look being the television's screen and not a list, and not sent again. Any other answer is said in the
+    /// television's words, on the line and in the result, and one for the cookie puts down that the registration
+    /// is wanted (`note`). A read or a key that went through clears the line of what went wrong.
     public func press(_ key: TVRemoteKey) async -> Pressed {
         guard let link else { return .notDone(Self.notConnected) }
         guard let listed = facts.remoteKeys.first(where: { $0.name == key.name }) else { return .notListed }
@@ -63,8 +64,8 @@ extension TVDriver {
                 say(error, on: link)
                 return .notDone(owner?.problem ?? whyNotConnected)
             }
-            _ = link.say(.silentAfterSending(sentence: Self.mayHaveArrived))
-            return .notDone(Self.mayHaveArrived)
+            _ = link.say(.silentAfterSending(sentence: Self.instructionMayHaveArrived))
+            return .notDone(Self.instructionMayHaveArrived)
         } catch is DeviceLetGo {
             // Not sent: the client was retired, as for a delete of a reservation.
             return .notDone(Self.notConnected)
@@ -73,6 +74,42 @@ extension TVDriver {
             return .notDone((error as? any DeviceError)?.explanation ?? String(describing: error))
         }
     }
+
+    /// The television's power, read quietly, for a screen to show before anything is pressed: on where
+    /// `getPowerStatus` says `active` (`ScalarClient.powerStatus`), in standby where it says anything else.
+    ///
+    /// Quiet, since the reader asked for nothing: no line goes up, the line of what went wrong is neither written
+    /// nor cleared, and nothing is said of a failure, which leaves the link as it was, silence included. So it is
+    /// no operation as `DeviceLink.run` makes one: the television is not made sure of first, which would write the
+    /// line, and is asked on the client in hand. The read carries no cookie and needs no registration, so a
+    /// television that wants the app registered again is read all the same; what it does need is a link that may
+    /// be sent to (`DeviceLink.mayBeSent`): the client whose attach heard the television say which it is, the
+    /// session connected, and no check since having heard something else in its place. Not the driver's own door
+    /// for a key (`mayBeSent(on:)`), which adds the registration. Nil for anything but a clear answer: no link, a
+    /// link that may not be sent to, a television known to be away, silence, a refusal, and an answer that came
+    /// once the television it was asked of had been let go of.
+    ///
+    /// What it says is what a key pressed after it goes by: active, a key within `powerKnownFor` goes with no read
+    /// of its own first; in standby, the power is not known until a key reads it.
+    public func power() async -> DevicePower? {
+        guard let link, let client = link.client as? ScalarClient, !link.offline, link.mayBeSent else { return nil }
+        let began = link.generation
+        guard let status = try? await client.powerStatus(), !status.isEmpty, !link.letGo(since: began) else {
+            return nil
+        }
+        guard status == "active" else {
+            activeAt = nil
+            return .standby
+        }
+        activeAt = (Date(), began)
+        return .on
+    }
+
+    /// Said when a key met silence: something was sent, and whether it arrived is not known, which is why it is
+    /// not sent again; where to look is the television's screen, not a list, as for the recorder's instructions
+    /// (`RecorderDriver.instructionMayHaveArrived`).
+    public nonisolated static let instructionMayHaveArrived = "指示の途中でテレビの応答がなくなりました。"
+        + "届いている場合もあるため、送り直していません。テレビの画面で確かめてください。"
 
     /// Whether the television in play said it was active within `powerKnownFor`.
     private func isKnownActive(_ link: DeviceLink) -> Bool {

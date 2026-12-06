@@ -95,7 +95,8 @@ public struct RecorderRemoteKey: Sendable, Hashable {
 /// The keys of the recorder's remote, pressed as Sony's own app presses them: the power is known before a key
 /// goes, and a recorder that is not on is sent no key and is not switched on by one. Switching a recorder on can
 /// light the television wired to it, so that is done for the power key alone, or once the reader has said yes
-/// (`switchOnAndPress`).
+/// (`switchOnAndPress`). The power is also read quietly, for the remote's screen to say before anything is
+/// pressed (`power`).
 extension RecorderDriver {
     /// Presses `key` on the recorder. What it came to, for the screen to say.
     ///
@@ -171,6 +172,34 @@ extension RecorderDriver {
             return .notDone(whyNotConnected)
         }
         return await switchOn(then: key, on: link, since: link.generation)
+    }
+
+    /// The recorder's power, read quietly, for a screen to show before anything is pressed: on where
+    /// `X_GetPlayStatus` says `PowerOn` in `powerstatus`, in standby where it says anything else there.
+    ///
+    /// Quiet, since the reader asked for nothing: no line goes up, the line of what went wrong is neither written
+    /// nor cleared, and nothing is said of a failure, which leaves the link as it was, silence included. So it is
+    /// no operation as `DeviceLink.run` makes one: the recorder is not made sure of first, which could wake it and
+    /// write the line, and is asked on the client in hand. Nil for anything but a clear answer: no link; a
+    /// recorder that nothing may be sent to now, by a key's door (`press`) and, with no check made here, by what
+    /// the last check heard (`DeviceLink.mayBeSent`); silence; a refusal; an answer that says nothing of the
+    /// power; and an answer that came once the recorder it was asked of had been let go of.
+    ///
+    /// What it says is what a key pressed after it goes by: on, the recorder is heard to be on (`heardOn`), and a
+    /// key within `powerKnownFor` goes with no read of its own first; in standby, it is not known to be on.
+    public func power() async -> DevicePower? {
+        guard let link, let client = link.client as? RecorderClient, !link.offline, link.mayBeSent else {
+            return nil
+        }
+        let began = link.generation
+        guard let status = try? await client.playStatus()["powerstatus"], !status.isEmpty,
+              !link.letGo(since: began) else { return nil }
+        guard status == Self.powerOnStatus else {
+            heardOnAt = nil
+            return .standby
+        }
+        heardOn(link, since: began)
+        return .on
     }
 
     /// Switches the recorder on (`turnOn`) under the power's line, and then sends `key`, if there is one and it is

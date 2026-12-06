@@ -133,6 +133,16 @@ public enum Pressed: Sendable, Equatable {
     case notDone(String)
 }
 
+/// What a quiet read of a device's power said (`RecorderDriver.power`, `TVDriver.power`), for a screen to show
+/// before anything is pressed. Only a clear answer is either: a read that came to anything else hands back no
+/// power at all, and the screen shows none.
+public enum DevicePower: Sendable {
+    /// The recorder said `PowerOn`, or the television `active`.
+    case on
+    /// The device said something else of its power: a recorder in network standby, a television in standby.
+    case standby
+}
+
 public extension Reserved {
     /// What is left to say of it on a screen that shows the waiting row itself, its reason with it, once the
     /// row has been sent again there: the reservations tab says this. Nil where the screen says it all.

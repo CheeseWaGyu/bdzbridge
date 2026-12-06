@@ -1597,11 +1597,11 @@ final class TVDriverTests: XCTestCase {
     }
 
     /// Silence is said once, at an attach as well. A create that met silence left on the line that it may
-    /// have arrived, and a delete says the same of itself: all the reader has to go by until the television
-    /// answers. A connect that meets silence after either leaves that sentence where it is. One that goes
-    /// through clears it, and here finds the reservation in the television's list.
+    /// have arrived, and a delete and a key of the remote say the same of themselves: all the reader has to go by
+    /// until the television answers. A connect that meets silence after any of them leaves that sentence where it
+    /// is. One that goes through clears it, and here finds the reservation in the television's list.
     ///
-    /// Only silence, and only over those two sentences. A connect the television refuses for its cookie
+    /// Only silence, and only over those three sentences. A connect the television refuses for its cookie
     /// says so over the create's sentence, and one that meets silence over anything else on the line says
     /// that the television did not answer, as it always has.
     func testAnAttachThatMeetsSilenceLeavesWhatAWriteThatMetSilenceSaid() async throws {
@@ -1634,6 +1634,16 @@ final class TVDriverTests: XCTestCase {
         await deleted.link.connect()
         XCTAssertEqual(deleted.world.problem, TVDriver.mayHaveArrived,
                        "a connect that met silence wrote over the delete's")
+
+        let pressed = await attached()
+        await pressed.television.turn("active")
+        await pressed.gate.silence("X_SendIRCC")
+        _ = await pressed.driver.press(try XCTUnwrap(DemoTV.remoteKeys.first { $0.name == "Home" }))
+        XCTAssertEqual(pressed.world.problem, TVDriver.instructionMayHaveArrived)
+        await pressed.television.goSilent()
+        await pressed.link.connect()
+        XCTAssertEqual(pressed.world.problem, TVDriver.instructionMayHaveArrived,
+                       "a connect that met silence wrote over the key's")
 
         let refused = try await metAtTheCreate()
         refused.credentials.save(Self.stale)
@@ -2936,8 +2946,9 @@ extension TVDriverTests {
 
     /// Turned away at the door -- no link, a television that wants its registration -- nothing is sent, and the
     /// result says why. A check that heard a fault in place of the television sends nothing after it. Silence on
-    /// the read of the power is a read's; silence on a key may be a key that arrived, and loses the television; a
-    /// key refused for the cookie puts down that the registration is wanted.
+    /// the read of the power is a read's; silence on a key may be a key that arrived, said as an instruction's is,
+    /// where to look being the television's screen, and loses the television; a key refused for the cookie puts
+    /// down that the registration is wanted.
     func testWhatAKeyTurnedAwayOrUnansweredComesTo() async throws {
         let alone = TVDriver(credentials: MemoryTVCredentials(), nickname: "RecBridge", inFront: { true })
         expectEqual(await alone.press(try Self.remoteKey("Home")), .notDone(TVDriver.notConnected))
@@ -2969,8 +2980,11 @@ extension TVDriverTests {
         let unanswered = await attached()
         await unanswered.television.turn("active")
         await unanswered.gate.silence("X_SendIRCC")
-        expectEqual(await unanswered.driver.press(try Self.remoteKey("Home")), .notDone(TVDriver.mayHaveArrived))
-        XCTAssertEqual(unanswered.world.problem, TVDriver.mayHaveArrived)
+        expectEqual(await unanswered.driver.press(try Self.remoteKey("Home")),
+                    .notDone(TVDriver.instructionMayHaveArrived))
+        XCTAssertEqual(unanswered.world.problem, TVDriver.instructionMayHaveArrived)
+        XCTAssertEqual(TVDriver.instructionMayHaveArrived, "指示の途中でテレビの応答がなくなりました。"
+                       + "届いている場合もあるため、送り直していません。テレビの画面で確かめてください。")
         XCTAssertTrue(unanswered.link.session.unreachable, "silence on a key did not lose the television")
         expectEqual(await unanswered.gate.asked.filter { $0 == "X_SendIRCC" }.count, 1, "a key was sent again")
 
@@ -2981,6 +2995,91 @@ extension TVDriverTests {
         expectEqual(await forbidden.driver.press(try Self.remoteKey("Home")), .notDone(wanted))
         XCTAssertEqual(forbidden.world.problem, wanted)
         XCTAssertTrue(forbidden.driver.facts.needsPairing, "a key refused for the cookie did not ask for the registration")
+    }
+
+    // MARK: the power, read quietly
+
+    /// The power read for a screen, by what `getPowerStatus` says, with no cookie: on for `active`, standby for
+    /// anything else it says; nil for a refusal and for silence. One request each, the television not made sure of
+    /// first, no line put up, the line an earlier failure left kept as it was, and the television lost for nothing.
+    func testThePowerIsReadQuietly() async throws {
+        let bench = await attached()
+        bench.world.problem = Self.left
+        let before = await bench.television.calls.count
+        let begun = bench.world.begun.count
+
+        expectEqual(await bench.driver.power(), .standby)
+        await bench.television.turn("active")
+        expectEqual(await bench.driver.power(), .on)
+        expectEqual(await calls(of: bench, since: before),
+                    ["getPowerStatus cookie=no pin=no", "getPowerStatus cookie=no pin=no"],
+                    "the television was made sure of first, or the read carried the cookie")
+
+        let asked = await bench.gate.asked.count
+        await bench.gate.answer("getPowerStatus", with: HTTPResponse(statusCode: 500))
+        expectEqual(await bench.driver.power(), nil, "a refusal was taken for an answer")
+        await bench.gate.silence("getPowerStatus")
+        expectEqual(await bench.driver.power(), nil, "silence was taken for an answer")
+        expectEqual(Array(await bench.gate.asked.dropFirst(asked)), ["getPowerStatus", "getPowerStatus"])
+
+        XCTAssertEqual(Array(bench.world.begun.dropFirst(begun)), [], "a line went up for a quiet read")
+        XCTAssertEqual(bench.world.problem, Self.left, "a quiet read wrote the line, or cleared it")
+        XCTAssertFalse(bench.link.session.unreachable, "silence on a quiet read lost the television")
+        XCTAssertTrue(bench.link.session.connected)
+    }
+
+    /// The quiet read needs no registration: a television that has turned the cookie down since its attach is read
+    /// all the same. Nothing is read where nothing may be sent -- no link, a television known to be away, a check
+    /// that heard something else in its place -- and an answer is not kept that came once the television it was
+    /// asked of had been let go of.
+    func testThePowerIsReadWithNoRegistrationAndNotWhereNothingMayBeSent() async throws {
+        let refusing = await attached()
+        await refusing.television.turn("active")
+        await refusing.gate.answer("X_SendIRCC", with: HTTPResponse(statusCode: 403))
+        _ = await refusing.driver.press(try Self.remoteKey("Home"))
+        XCTAssertTrue(refusing.driver.facts.needsPairing, "the cookie was meant to have been turned down")
+        expectEqual(await refusing.driver.power(), .on, "a television that wants the registration was not read")
+
+        let alone = TVDriver(credentials: MemoryTVCredentials(), nickname: "RecBridge", inFront: { true })
+        expectEqual(await alone.power(), nil)
+
+        let faulted = await attached()
+        await faulted.gate.answer(Self.asksWhich, with: HTTPResponse(statusCode: 500))
+        _ = await faulted.link.ensureUp(evenIfRecent: true)
+        XCTAssertTrue(faulted.link.checksAgain, "the check was meant to hear a fault in place of the television")
+        faulted.world.problem = Self.left
+        var before = await faulted.gate.asked.count
+        expectEqual(await faulted.driver.power(), nil, "read after a check that heard something else")
+        faulted.link.lost()
+        expectEqual(await faulted.driver.power(), nil, "read of a television known to be away")
+        expectEqual(Array(await faulted.gate.asked.dropFirst(before)), [], "something was sent where nothing may be")
+        XCTAssertEqual(faulted.world.problem, Self.left)
+
+        let letGo = await attached()
+        let link = letGo.link
+        await letGo.gate.before("getPowerStatus") { await link.forgetTheDevice() }
+        before = await letGo.gate.asked.count
+        expectEqual(await letGo.driver.power(), nil, "an answer across a let-go was kept")
+        expectEqual(Array(await letGo.gate.asked.dropFirst(before)), ["getPowerStatus"])
+    }
+
+    /// What the quiet read says is what a key pressed after it goes by: active, the key goes with no read of its own
+    /// first; in standby, the window ends, and the next key is read for, and not sent.
+    func testTheQuietReadStartsAndEndsTheWindowAKeyGoesBy() async throws {
+        let bench = await attached()
+        await bench.television.turn("active")
+        let before = await bench.television.calls.count
+
+        expectEqual(await bench.driver.power(), .on)
+        expectEqual(await bench.driver.press(try Self.remoteKey("Home")), .pressed)
+        await bench.television.turn("standby")
+        expectEqual(await bench.driver.power(), .standby)
+        expectEqual(await bench.driver.press(try Self.remoteKey("Home")), .inStandby)
+
+        expectEqual(await calls(of: bench, since: before), [
+            "getPowerStatus cookie=no pin=no", "X_SendIRCC Home cookie=yes pin=no",
+            "getPowerStatus cookie=no pin=no", "getPowerStatus cookie=no pin=no",
+        ], "a key went by something else than what the quiet read said")
     }
 }
 

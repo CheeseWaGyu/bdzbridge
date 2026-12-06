@@ -117,10 +117,10 @@ public final class TVDriver: LinkDriver {
     /// attach says of a 401 with no MAC saved (`notFollowed`). A 403 at the first ask is not looked past.
     ///
     /// An attach that fails otherwise says why on the host's line, but for one: silence, where the line is what
-    /// a create or a delete that met silence left there. Silence is said once (`takesSilenceOnARead`). That
-    /// sentence says the request may have arrived, which is all the reader has to go by until the television
-    /// answers, and that the television is silent still adds nothing to it. An attach that goes through
-    /// clears the line.
+    /// a create, a delete or a key of the remote that met silence left there. Silence is said once
+    /// (`takesSilenceOnARead`). That sentence says the request may have arrived, which is all the reader has to
+    /// go by until the television answers, and that the television is silent still adds nothing to it. An attach
+    /// that goes through clears the line.
     public func attach(_ link: DeviceLink, client: any LinkClient, what: String? = "接続中",
                        timeout: TimeInterval? = nil, quiet: Bool = false) async -> Bool {
         await attach(link, client: client, what: what, timeout: timeout, quiet: quiet, looksPastAPIN: true)
@@ -189,7 +189,7 @@ public final class TVDriver: LinkDriver {
             if deviceError?.failure == .needsPairing { facts.needsPairing = true }
             link.session.attachFailed(deviceError?.failure)
             let saidAlready = deviceError?.failure == .silent
-                && [Self.createMetSilence, Self.mayHaveArrived].contains(owner?.problem)
+                && [Self.createMetSilence, Self.mayHaveArrived, Self.instructionMayHaveArrived].contains(owner?.problem)
             if !saidAlready, !quiet || !link.session.unreachable {
                 owner?.problem = deviceError?.explanation ?? String(describing: error)
             }

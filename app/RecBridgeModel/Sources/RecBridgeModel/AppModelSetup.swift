@@ -49,12 +49,14 @@ extension AppModel {
     ///
     /// The demo's television goes first, whole: its link, which would otherwise stand where the real one's is
     /// made below, then the television, what it was registered with and a registration of it under way. What
-    /// waited for it goes with the demo's guide.
+    /// waited for it goes with the demo's guide, and the device the remote was last turned to in the demo with
+    /// the demo.
     private func endDemo() -> String {
         dropTVLink()
         demoTV = nil
         demoTVCredentials = nil
         demoTVHost = nil
+        demoRemoteDevice = nil
         tvClientID = nil
         let before = DemoData.turnOff(in: defaults)
         demo = false
