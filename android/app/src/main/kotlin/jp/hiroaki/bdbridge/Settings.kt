@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -100,7 +101,8 @@ fun SettingsScreen(arrange: () -> Unit, readDisclaimer: () -> Unit, setUp: () ->
                     })
     }
     Scaffold(topBar = { TopAppBar(title = { Text(words.title) }) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // Ending above the keyboard, as the search screen does: the recorder's fields and the buttons under them stay in reach.
+        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { Heading(words.recorderHeading) }
             items(shown.facts) { FactItem(it) }
             if (shown.standing.isNotEmpty()) item { FactItem(Fact(words.standingLabel, shown.standing)) }
