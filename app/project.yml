@@ -41,7 +41,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.hiroaki.bdbridge
-        MARKETING_VERSION: "0.5.1"
+        MARKETING_VERSION: "0.6"
         SWIFT_VERSION: "6.0"
         # The app is built for iPhone and iPad ("1,2") in every configuration, the tests' too. A version released
         # with the iPad cannot go back to iPhone only (an App Store rule), so this is not to be narrowed again.
