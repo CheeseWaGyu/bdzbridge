@@ -6,7 +6,7 @@ and is built for Android with the Swift SDK for Android, and the screens call it
 in `docs/android-port-study.md`.
 
 The app is not distributed yet; it is to go out on Google Play. Its `versionName` is the iOS app's, since the same
-model goes out in both (0.5.1), and it targets API 36, as Play asks of a new app. A release build is signed with an
+model goes out in both (0.6), and it targets API 36, as Play asks of a new app. A release build is signed with an
 upload key kept outside the repository (below), and the notifications of the overnight work do nothing, since the app
 posts none yet.
 

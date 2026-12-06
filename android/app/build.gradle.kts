@@ -20,7 +20,7 @@ android {
         targetSdk = 36
         versionCode = 1
         // The iOS app's version, which the same model goes out in on both. Raised by 1 for every upload to Play.
-        versionName = "0.5.1"
+        versionName = "0.6"
         // The Swift side is built for arm64 alone for now (core/build.gradle).
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
