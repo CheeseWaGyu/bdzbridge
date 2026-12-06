@@ -4,12 +4,16 @@
 //   - BDBridge/Assets.xcassets/AppIcon.appiconset/AppIcon.png, the iOS icon (1024 x 1024);
 //   - ../android/app/src/main/res/mipmap-<density>/ic_launcher_{background,foreground,monochrome}.png, the three
 //     layers of Android's adaptive icon (res/mipmap-anydpi-v26/ic_launcher.xml puts them together);
-//   - ../android/app/src/main/ic_launcher-playstore.png, the 512 x 512 icon Google Play's listing asks for.
+//   - ../android/app/src/main/ic_launcher-playstore.png, the 512 x 512 icon Google Play's listing asks for;
+//   - ../android/store/feature-graphic.png, the 1024 x 500 banner at the top of Google Play's store page, drawn from
+//     the same emblem. Play takes a 24-bit PNG with no alpha only, so it is written differently from the icons.
 // AppKit is used rather than a design tool so the icon stays in the repository as code.
 //
 // A recorder on the LAN with the signal reaching it: the bridge, drawn in the graphite of the equipment
 // itself, with the red light a recorder shows while recording.
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 let res = app.deletingLastPathComponent().appendingPathComponent("android/app/src/main/res")
@@ -116,3 +120,54 @@ for (density, scale) in [("mdpi", 1.0), ("hdpi", 1.5), ("xhdpi", 2.0), ("xxhdpi"
 
 // Google Play's listing: the whole square, which Play rounds itself.
 try write(512, to: res.deletingLastPathComponent().appendingPathComponent("ic_launcher-playstore.png"), icon)
+
+// Google Play's feature graphic: the emblem on the left, the name and what the app does on the right, on the same
+// graphite. Play accepts a PNG with no alpha channel only, so this is drawn into a context that skips the alpha
+// byte and written through ImageIO, where `write` above makes 32-bit PNGs for the icons.
+//
+// The two fonts are asked for by name and the script stops if either is missing. The system font, which is what
+// AppKit would give in their place, is San Francisco, whose licence allows it only for mock-ups of Apple platforms'
+// user interfaces, so it may not appear in a picture made for Google Play.
+func font(_ name: String, _ size: CGFloat) -> NSFont {
+    guard let font = NSFont(name: name, size: size) else {
+        FileHandle.standardError.write(Data("icon.swift: the font \(name) is not installed, and the system font may not stand in for it\n".utf8))
+        exit(1)
+    }
+    return font
+}
+
+func writeFeatureGraphic(to url: URL) throws {
+    let width = 1024, height = 500
+    let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let panel = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                           colors: [rgb(0x3A3F45), rgb(0x0B0D10)] as CFArray, locations: [0, 1])!
+    c.drawLinearGradient(panel, start: CGPoint(x: 0, y: CGFloat(height)), end: CGPoint(x: CGFloat(width) * 0.55, y: 0),
+                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+    c.saveGState()
+    let size: CGFloat = 430
+    c.translateBy(x: 36, y: (CGFloat(height) - size) / 2 - 18)
+    emblem(c, size: size)
+    c.restoreGState()
+    func text(_ string: String, _ font: NSFont, _ color: NSColor, at point: CGPoint, kern: CGFloat) {
+        NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color, .kern: kern])
+            .draw(at: point)
+    }
+    text("RecBridge", font("AvenirNext-DemiBold", 92), .white, at: CGPoint(x: 470, y: 232), kern: -1)
+    text("レコーダーとテレビの録画予約", font("HiraginoSans-W4", 31), NSColor(white: 1, alpha: 0.82),
+         at: CGPoint(x: 476, y: 172), kern: 1)
+    NSGraphicsContext.restoreGraphicsState()
+
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, c.makeImage()!, nil)
+    guard CGImageDestinationFinalize(destination) else { fatalError("not written: \(url.path)") }
+    print("wrote \(url.path)")
+}
+
+try writeFeatureGraphic(to: app.deletingLastPathComponent()
+    .appendingPathComponent("android/store/feature-graphic.png"))
