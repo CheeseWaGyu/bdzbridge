@@ -14,7 +14,9 @@ android {
 
     defaultConfig {
         applicationId = "jp.hiroaki.bdbridge.helper"
-        minSdk = 28
+        // Android 7.0, the last version a 2015 BRAVIA was given (#213). Its guide store already shows an app holding
+        // READ_TV_LISTINGS the searchable rows; what came later is asked for by version (Build.VERSION.SDK_INT).
+        minSdk = 24
         targetSdk = 33
         versionCode = 2
         versionName = "0.1.1"

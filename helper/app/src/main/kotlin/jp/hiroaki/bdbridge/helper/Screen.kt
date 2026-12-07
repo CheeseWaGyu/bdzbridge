@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.util.TypedValue
 import android.view.FocusFinder
 import android.view.View
@@ -50,7 +51,8 @@ internal fun Context.text(s: String, sp: Float, bold: Boolean = false, dim: Bool
     if (bold) setTypeface(typeface, Typeface.BOLD)
     // Lines a little over 1.3 times the text's size apart, rather than the 1.45 the platform takes from the
     // Japanese font: still open enough to read from the sofa, and what lets every line of the state fit at once.
-    isFallbackLineSpacing = false
+    // Before Android 9 the platform never spaced lines by the fallback font, which is what this turns off.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isFallbackLineSpacing = false
     setLineSpacing(0f, 1.12f)
 }
 
@@ -133,7 +135,10 @@ private fun Context.shape(fill: Int, stroke: Int): Drawable = GradientDrawable()
  */
 internal fun Context.question(asked: String, detail: String, no: String, yes: String, onYes: () -> Unit): Dialog {
     val dialog = Dialog(this)
-    val stay = remoteButton(no) { dialog.cancel() }.apply { isFocusedByDefault = true }
+    // Before Android 8 there is no focusedByDefault; the platform starts on the first button there, which is this one.
+    val stay = remoteButton(no) { dialog.cancel() }.apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) isFocusedByDefault = true
+    }
     val go = remoteButton(yes) {
         dialog.dismiss()
         onYes()

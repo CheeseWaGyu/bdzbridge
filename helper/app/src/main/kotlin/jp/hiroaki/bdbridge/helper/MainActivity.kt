@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -258,6 +259,8 @@ class MainActivity : Activity() {
 
     /** The button the remote starts on, for the platform: the permission's while it is not given, else the code's. */
     private fun startOn(granted: Boolean) {
+        // Before Android 8 there is no such choice for the platform; the remote is put on the button by name alone.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         permissionButton.isFocusedByDefault = !granted
         codeButton.isFocusedByDefault = granted
     }
