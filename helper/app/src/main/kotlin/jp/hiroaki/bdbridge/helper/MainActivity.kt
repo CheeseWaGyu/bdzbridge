@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     private var noSettingsScreen = false
     /** The question last asked before a revoke, open or answered, and the device it is about. */
     private var asking: Dialog? = null
+    /** The list of the television's inputs (InputsSheet.kt), while it is open. */
+    private var inputs: Dialog? = null
     private var askingAbout: String? = null
     private val format = SimpleDateFormat("M/d HH:mm", Locale.JAPAN)
 
@@ -86,6 +88,9 @@ class MainActivity : Activity() {
                 noSettingsScreen = true
                 render()
             }
+        }, below(6, button = true))
+        left.addView(remoteButton("テレビの入力を見る") {
+            if (inputs?.isShowing != true) inputs = inputsSheet().also { it.show() }
         }, below(6, button = true))
 
         val right = Column(this)
@@ -163,6 +168,7 @@ class MainActivity : Activity() {
         // A question is not left over the screen while it is away; the platform pauses an activity before it
         // destroys it, so its window is never left behind either.
         asking?.dismiss()
+        inputs?.dismiss()
         super.onPause()
     }
 
@@ -184,7 +190,7 @@ class MainActivity : Activity() {
         } else {
             for (bt in TvGuide.TYPES) {
                 val s = states[bt] ?: continue
-                lines.add("${label(bt)}: ${s.channels} 局、${s.programs} 番組、${format.format(Date(s.snapshotAt))} に写しました")
+                lines.add("${typeLabel(bt)}: ${s.channels} 局、${s.programs} 番組、${format.format(Date(s.snapshotAt))} に写しました")
             }
         }
         snapshots.tunerLastWrite?.let { lines.add("テレビが番組表を最後に書いたのは ${format.format(Date(it))}") }
@@ -354,10 +360,6 @@ class MainActivity : Activity() {
             devices.revoke(id)
             render()
         }.also { it.show() }
-    }
-
-    private fun label(bt: String) = when (bt) {
-        "td" -> "地上デジタル"; "bs" -> "BS"; "cs" -> "CS"; "bs4k" -> "BS4K"; "cs4k" -> "CS4K"; else -> bt
     }
 
     /** A column's layout for a view with `top` dp above it; a button keeps its own width and room under it to grow. */

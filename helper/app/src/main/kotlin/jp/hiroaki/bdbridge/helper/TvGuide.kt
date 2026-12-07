@@ -33,6 +33,46 @@ class Channel(
  */
 class Read<T>(val kept: T, val rows: Int)
 
+/**
+ * What the store shows of one TV input's channels, of every app and not only the tuner's: how many, what their
+ * network IDs say they are (a type, `none` for no ID, `id:<n>` for one of no type), and how many programmes. Counts
+ * only, for the screen's list of inputs (InputsSheet.kt), so that a report of a television whose guide the helper
+ * cannot find says which input wrote what. Shown there and never kept or served.
+ */
+class InputRows(val channels: Int, val networks: Map<String, Int>, val programs: Int) {
+    companion object {
+        const val NONE = "none"
+        const val OTHER = "id:"
+    }
+}
+
+/** Counts the store's rows by input as they are read, for InputRows (TvGuide.countByInput). */
+private class InputTally {
+    private val inputOf = HashMap<Long, String>()
+    private val channels = HashMap<String, Int>()
+    private val networks = HashMap<String, HashMap<String, Int>>()
+    private val programs = HashMap<String, Int>()
+
+    fun channel(id: Long, input: String, onid: Int?) {
+        inputOf[id] = input
+        channels[input] = (channels[input] ?: 0) + 1
+        val key = when {
+            onid == null || onid == 0 -> InputRows.NONE
+            else -> TvGuide.typeOfNetwork(onid) ?: "${InputRows.OTHER}$onid"
+        }
+        val counted = networks.getOrPut(input) { HashMap() }
+        counted[key] = (counted[key] ?: 0) + 1
+    }
+
+    fun program(channelId: Long) {
+        val input = inputOf[channelId] ?: return
+        programs[input] = (programs[input] ?: 0) + 1
+    }
+
+    fun rows(): Map<String, InputRows> =
+        channels.mapValues { (input, n) -> InputRows(n, networks[input] ?: emptyMap(), programs[input] ?: 0) }
+}
+
 object TvGuide {
     const val TUNER = "com.sony.dtv.tvinput.tuner"
     val TYPES = listOf("td", "bs", "cs", "bs4k", "cs4k")
@@ -49,6 +89,37 @@ object TvGuide {
         inputId.contains("JpBsTuner") -> "bs"
         inputId.contains("JpCsTuner") -> "cs"
         else -> null
+    }
+
+    /**
+     * The broadcasting type a channel's network ID says, by ARIB's allocation (STD-B10, table N-1): BS 0x0004,
+     * wide-band CS 0x0006 and 0x0007, advanced BS 0x000B, advanced CS 0x000C, terrestrial 0x7880 to 0x7FE8. The
+     * X95K's tuner wrote these for every one of its channels, each under the input typeOf names the same type. The
+     * helper still goes by typeOf; this is shown beside it, in the screen's list of inputs.
+     */
+    fun typeOfNetwork(onid: Int): String? = when (onid) {
+        in 0x7880..0x7FE8 -> "td"
+        0x0004 -> "bs"
+        0x0006, 0x0007 -> "cs"
+        0x000B -> "bs4k"
+        0x000C -> "cs4k"
+        else -> null
+    }
+
+    /**
+     * Counts what the store shows of each TV input (InputRows), as the screen's list of inputs opens. It reads only
+     * the columns it counts by, a channel's input and network ID and a programme's channel, so that it is done in
+     * moments where a copy's read of every column takes minutes.
+     */
+    fun countByInput(cr: ContentResolver): Map<String, InputRows> {
+        val tally = InputTally()
+        cr.query(CHANNELS, arrayOf("_id", "input_id", "original_network_id"), null, null, null)?.use { c ->
+            while (c.moveToNext()) tally.channel(c.getLong(0), c.getString(1) ?: "", if (c.isNull(2)) null else c.getInt(2))
+        }
+        cr.query(PROGRAMS, arrayOf("channel_id"), null, null, null)?.use { c ->
+            while (c.moveToNext()) if (!c.isNull(0)) tally.program(c.getLong(0))
+        }
+        return tally.rows()
     }
 
     fun channels(cr: ContentResolver): Read<List<Channel>> {
