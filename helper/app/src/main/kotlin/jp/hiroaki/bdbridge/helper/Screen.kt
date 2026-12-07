@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.util.TypedValue
 import android.view.FocusFinder
 import android.view.View
@@ -19,6 +20,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
 
@@ -50,7 +52,8 @@ internal fun Context.text(s: String, sp: Float, bold: Boolean = false, dim: Bool
     if (bold) setTypeface(typeface, Typeface.BOLD)
     // Lines a little over 1.3 times the text's size apart, rather than the 1.45 the platform takes from the
     // Japanese font: still open enough to read from the sofa, and what lets every line of the state fit at once.
-    isFallbackLineSpacing = false
+    // Before Android 9 the platform never spaced lines by the fallback font, which is what this turns off.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isFallbackLineSpacing = false
     setLineSpacing(0f, 1.12f)
 }
 
@@ -133,7 +136,10 @@ private fun Context.shape(fill: Int, stroke: Int): Drawable = GradientDrawable()
  */
 internal fun Context.question(asked: String, detail: String, no: String, yes: String, onYes: () -> Unit): Dialog {
     val dialog = Dialog(this)
-    val stay = remoteButton(no) { dialog.cancel() }.apply { isFocusedByDefault = true }
+    // Before Android 8 there is no focusedByDefault; the platform starts on the first button there, which is this one.
+    val stay = remoteButton(no) { dialog.cancel() }.apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) isFocusedByDefault = true
+    }
     val go = remoteButton(yes) {
         dialog.dismiss()
         onYes()
@@ -172,6 +178,83 @@ internal fun Context.question(asked: String, detail: String, no: String, yes: St
         setDimAmount(0.6f)
     }
     return dialog
+}
+
+/**
+ * A row of a list that is read with the remote rather than pressed: the remote moves through the rows, and the one it
+ * is on is outlined, so that a list longer than its pane is scrolled by the remote and the eye knows where it is. The
+ * row is brought whole into its pane as the remote comes to it.
+ */
+internal fun Context.readingRow(vararg lines: View): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(12), dp(8), dp(12), dp(8))
+    isFocusable = true
+    background = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused),
+            shape(Color.TRANSPARENT, FOCUSED_FILL))
+        addState(intArrayOf(), shape(Color.TRANSPARENT, Color.TRANSPARENT))
+    }
+    for (line in lines) addView(line)
+    setOnFocusChangeListener { v, focused -> if (focused) v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height)) }
+}
+
+/**
+ * A list over the screen, read with the remote: a title, under it and dimmer a line on what the list is, the rows in
+ * a pane that scrolls as the remote moves through them, and a button that closes it under the pane. The line and the
+ * rows can be put in after it has opened (put), for a list that takes a moment to make. The remote starts on the
+ * first row, or on the button while there is none, and is put on the first row when rows come; BACK is the same as
+ * the button. The panel is a question's (question), larger, and well inside the edge a television may crop.
+ */
+internal class ListSheet(context: Context, title: String, close: String) {
+    val dialog = Dialog(context)
+    private val about = context.text("", 16f, dim = true)
+    private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val closeButton = context.remoteButton(close) { dialog.cancel() }
+
+    init {
+        // Moved through by the focus, never focused itself, as the screen's list of devices is.
+        val pane = ScrollView(context).apply {
+            isFocusable = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(context.dp(32))
+            addView(list)
+        }
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(32), context.dp(24), context.dp(32), context.dp(20))
+            background = context.shape(PANEL, PANEL_OUTLINE)
+            addView(context.text(title, 22f, bold = true))
+            addView(about, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(6) })
+            addView(pane, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = context.dp(10) })
+            addView(closeButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                topMargin = context.dp(12)
+                bottomMargin = context.dp(4)
+            })
+        }
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(panel)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            // Inside the 960 x 540 dp a television gives an app, less the 5 % at each edge it may crop.
+            setLayout(context.dp(840), context.dp(470))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+        }
+        // Asked for once the window is there, the same on every version (focusedByDefault came with Android 8).
+        dialog.setOnShowListener { focusFirst() }
+    }
+
+    /** Puts the line and the rows in, in place of those before, with the remote on the first row if there is one. */
+    fun put(line: String, rows: List<View>) {
+        about.text = line
+        list.removeAllViews()
+        for (row in rows) list.addView(row)
+        if (dialog.isShowing) focusFirst()
+    }
+
+    private fun focusFirst() {
+        (if (list.childCount > 0) list.getChildAt(0) else closeButton).requestFocus()
+    }
 }
 
 /**

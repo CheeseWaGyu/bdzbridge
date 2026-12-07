@@ -1,6 +1,7 @@
 package jp.hiroaki.bdbridge.helper
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONArray
@@ -21,11 +22,6 @@ class Channel(
 )
 
 /**
- * Reads the Sony tuner's rows from Android's TV guide store (`content://android.media.tv`).
- * The store refuses a WHERE clause from a caller with only READ_TV_LISTINGS, so everything is read and
- * narrowed here. Only channels, programmes and logos are read; never what was watched or recommended.
- */
-/**
  * What a read of the store gave: what the helper keeps, and how many rows the store gave in all. The store shows an
  * app that holds READ_TV_LISTINGS only its own rows and the rows marked searchable, in each table apart
  * (TvProvider.createSqlParams), so the count tells a store that shows the helper no programmes from programmes it
@@ -33,22 +29,40 @@ class Channel(
  */
 class Read<T>(val kept: T, val rows: Int)
 
-object TvGuide {
-    const val TUNER = "com.sony.dtv.tvinput.tuner"
-    val TYPES = listOf("td", "bs", "cs", "bs4k", "cs4k")
+/**
+ * The store gave no cursor for a table, as ContentResolver.query does where the provider could not be reached. It is
+ * a failure of the read, never a table with no rows: taken for none, it would make a copy with no programmes, or with
+ * no channels and so no types at all.
+ */
+class NoAnswer(table: String) : Exception("the guide store gave no answer for $table")
 
+private fun ContentResolver.read(uri: Uri, projection: Array<String>): Cursor =
+    query(uri, projection, null, null, null) ?: throw NoAnswer(uri.lastPathSegment ?: uri.toString())
+
+/**
+ * Reads the Sony tuner's rows from Android's TV guide store (`content://android.media.tv`).
+ * The store refuses a WHERE clause from a caller with only READ_TV_LISTINGS, so everything is read and
+ * narrowed here. Only channels, programmes and logos are read; never what was watched or recommended. What the
+ * rows mean, apart from the store, is Tuner's.
+ */
+object TvGuide {
     private val CHANNELS = Uri.parse("content://android.media.tv/channel")
     private val PROGRAMS = Uri.parse("content://android.media.tv/program")
 
-    /** The broadcasting type a tuner input writes, from the input's service name. */
-    fun typeOf(inputId: String?): String? = when {
-        inputId == null -> null
-        inputId.contains("JpTerrTuner") -> "td"
-        inputId.contains("JpShvBsTuner") -> "bs4k"
-        inputId.contains("JpShvCsTuner") -> "cs4k"
-        inputId.contains("JpBsTuner") -> "bs"
-        inputId.contains("JpCsTuner") -> "cs"
-        else -> null
+    /**
+     * Counts what the store shows of each TV input (InputRows), as the screen's list of inputs opens. It reads only
+     * the columns it counts by, a channel's input and network ID and a programme's channel, so that it is done in
+     * moments where a copy's read of every column takes minutes.
+     */
+    fun countByInput(cr: ContentResolver): Map<String, InputRows> {
+        val tally = InputTally()
+        cr.read(CHANNELS, arrayOf("_id", "input_id", "original_network_id")).use { c ->
+            while (c.moveToNext()) tally.channel(c.getLong(0), c.getString(1) ?: "", if (c.isNull(2)) null else c.getInt(2))
+        }
+        cr.read(PROGRAMS, arrayOf("channel_id")).use { c ->
+            while (c.moveToNext()) if (!c.isNull(0)) tally.program(c.getLong(0))
+        }
+        return tally.rows()
     }
 
     fun channels(cr: ContentResolver): Read<List<Channel>> {
@@ -56,11 +70,11 @@ object TvGuide {
         var rows = 0
         val projection = arrayOf("_id", "package_name", "input_id", "display_number", "display_name",
             "original_network_id", "transport_stream_id", "service_id", "service_type", "browsable", "internal_provider_data")
-        cr.query(CHANNELS, projection, null, null, null)?.use { c ->
+        cr.read(CHANNELS, projection).use { c ->
             while (c.moveToNext()) {
                 rows++
-                if (c.getString(1) != TUNER) continue
-                val bt = typeOf(c.getString(2)) ?: continue
+                if (c.getString(1) != Tuner.PACKAGE) continue
+                val bt = Tuner.typeOf(c.getString(2)) ?: continue
                 out.add(Channel(
                     id = c.getLong(0), bt = bt,
                     sid = c.getInt(7), onid = c.getInt(5), tsid = c.getInt(6),
@@ -82,7 +96,7 @@ object TvGuide {
             "short_description", "long_description", "broadcast_genre", "canonical_genre", "content_rating",
             "video_width", "video_height", "internal_provider_flag1", "internal_provider_flag2",
             "internal_provider_flag3", "internal_provider_flag4", "internal_provider_data", "recording_prohibited")
-        cr.query(PROGRAMS, projection, null, null, null)?.use { c ->
+        cr.read(PROGRAMS, projection).use { c ->
             while (c.moveToNext()) {
                 rows++
                 val channel = byId[c.getLong(0)] ?: continue

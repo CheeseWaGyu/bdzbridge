@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,6 +50,8 @@ class MainActivity : Activity() {
     private var noSettingsScreen = false
     /** The question last asked before a revoke, open or answered, and the device it is about. */
     private var asking: Dialog? = null
+    /** The list of the television's inputs (InputsSheet.kt), while it is open. */
+    private var inputs: Dialog? = null
     private var askingAbout: String? = null
     private val format = SimpleDateFormat("M/d HH:mm", Locale.JAPAN)
 
@@ -85,6 +88,9 @@ class MainActivity : Activity() {
                 noSettingsScreen = true
                 render()
             }
+        }, below(6, button = true))
+        left.addView(remoteButton("テレビの入力を見る") {
+            if (inputs?.isShowing != true) inputs = inputsSheet().also { it.show() }
         }, below(6, button = true))
 
         val right = Column(this)
@@ -162,6 +168,7 @@ class MainActivity : Activity() {
         // A question is not left over the screen while it is away; the platform pauses an activity before it
         // destroys it, so its window is never left behind either.
         asking?.dismiss()
+        inputs?.dismiss()
         super.onPause()
     }
 
@@ -181,9 +188,9 @@ class MainActivity : Activity() {
         if (states.isEmpty()) {
             lines.add(if (snapshots.building) "番組表の写しを作っています" else if (granted) "番組表の写しはまだありません" else "")
         } else {
-            for (bt in TvGuide.TYPES) {
+            for (bt in Tuner.TYPES) {
                 val s = states[bt] ?: continue
-                lines.add("${label(bt)}: ${s.channels} 局、${s.programs} 番組、${format.format(Date(s.snapshotAt))} に写しました")
+                lines.add("${typeLabel(bt)}: ${s.channels} 局、${s.programs} 番組、${format.format(Date(s.snapshotAt))} に写しました")
             }
         }
         snapshots.tunerLastWrite?.let { lines.add("テレビが番組表を最後に書いたのは ${format.format(Date(it))}") }
@@ -258,6 +265,8 @@ class MainActivity : Activity() {
 
     /** The button the remote starts on, for the platform: the permission's while it is not given, else the code's. */
     private fun startOn(granted: Boolean) {
+        // Before Android 8 there is no such choice for the platform; the remote is put on the button by name alone.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         permissionButton.isFocusedByDefault = !granted
         codeButton.isFocusedByDefault = granted
     }
@@ -351,10 +360,6 @@ class MainActivity : Activity() {
             devices.revoke(id)
             render()
         }.also { it.show() }
-    }
-
-    private fun label(bt: String) = when (bt) {
-        "td" -> "地上デジタル"; "bs" -> "BS"; "cs" -> "CS"; "bs4k" -> "BS4K"; "cs4k" -> "CS4K"; else -> bt
     }
 
     /** A column's layout for a view with `top` dp above it; a button keeps its own width and room under it to grow. */

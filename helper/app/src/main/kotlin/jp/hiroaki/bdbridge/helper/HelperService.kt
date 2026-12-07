@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -69,9 +70,16 @@ class HelperService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(): Notification {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "RecBridge ヘルパー", NotificationManager.IMPORTANCE_MIN))
-        return Notification.Builder(this, CHANNEL)
+        // Channels came with Android 8. Before it, a notification's priority says what the channel's importance does.
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "RecBridge ヘルパー", NotificationManager.IMPORTANCE_MIN))
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).setPriority(Notification.PRIORITY_MIN)
+        }
+        return builder
             .setContentTitle("RecBridge ヘルパー")
             .setContentText("番組表を RecBridge に配っています")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
@@ -84,8 +92,15 @@ class HelperService : Service() {
         private const val NOTIFICATION_ID = 1
         const val TICK_MS = 60 * 1000L
 
+        /**
+         * From Android 8 a service started from the background must say at once that it runs in the foreground, which
+         * onCreate does. Before it there is no such rule, and no such call: an ordinary start, which onCreate then puts
+         * in the foreground all the same.
+         */
         fun start(context: Context) {
-            context.startForegroundService(Intent(context, HelperService::class.java))
+            val intent = Intent(context, HelperService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
         }
     }
 }

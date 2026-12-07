@@ -14,10 +14,12 @@ android {
 
     defaultConfig {
         applicationId = "jp.hiroaki.bdbridge.helper"
-        minSdk = 28
+        // Android 7.0, the last version a 2015 BRAVIA was given (#213). Its guide store already shows an app holding
+        // READ_TV_LISTINGS the searchable rows; what came later is asked for by version (Build.VERSION.SDK_INT).
+        minSdk = 24
         targetSdk = 33
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
     }
 
     buildFeatures {
@@ -71,7 +73,9 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
-// No dependencies on purpose: the platform's own HTTP, JSON and content APIs are enough, and a helper
-// that a reader can audit in one sitting is part of what it promises (see README.md).
+// Nothing goes into the APK, on purpose: the platform's own HTTP, JSON and content APIs are enough, and a helper
+// that a reader can audit in one sitting is part of what it promises (see README.md). The tests alone use JUnit:
+// they run on the computer (./gradlew test) over the parts that are plain Kotlin (app/src/test).
 dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

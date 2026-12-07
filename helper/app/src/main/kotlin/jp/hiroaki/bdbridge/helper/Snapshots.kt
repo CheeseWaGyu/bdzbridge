@@ -55,12 +55,12 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
     private var channelsEtag: String? = null
     private val logosEtag = HashMap<String, String>()
 
-    @Volatile var building = false; private set
-    @Volatile var tunerLastWrite: Long? = null; private set
+    private val freshness = Freshness()
+    val building: Boolean get() = freshness.building
+    val tunerLastWrite: Long? get() = freshness.lastWrite
     @Volatile var lastBuildMs: Long? = null; private set
     @Volatile var lastBuildError: String? = null; private set
     @Volatile var storeRows: StoreRows? = null; private set
-    private var dirtySince: Long? = null
 
     init {
         dir.mkdirs()
@@ -70,28 +70,15 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
     val hasAnyCopy: Boolean get() = synchronized(this) { types.isNotEmpty() }
 
     /** Called from the content observer: the tuner wrote something. */
-    fun noteChange(now: Long = System.currentTimeMillis()) {
-        synchronized(this) {
-            tunerLastWrite = now
-            if (dirtySince == null) dirtySince = now
-        }
-    }
+    fun noteChange(now: Long = System.currentTimeMillis()) = freshness.noteChange(now)
 
-    /** True when a rebuild is due: never built, or changed and quiet for a while, or changed long ago. */
-    fun isDue(now: Long = System.currentTimeMillis()): Boolean = synchronized(this) {
-        if (building) return false
-        if (types.isEmpty()) return true
-        val since = dirtySince ?: return false
-        val last = tunerLastWrite ?: since
-        return now - last >= QUIET_MS || now - since >= MAX_WAIT_MS
-    }
+    /** True when the copies are to be made again (Freshness). */
+    fun isDue(now: Long = System.currentTimeMillis()): Boolean = freshness.isDue(now, hasCopy = hasAnyCopy)
 
     fun rebuild(now: Long = System.currentTimeMillis()) {
-        synchronized(this) {
-            if (building) return
-            building = true
-        }
+        if (!freshness.begin()) return
         val started = System.currentTimeMillis()
+        var done = false
         try {
             val channelRead = TvGuide.channels(resolver)
             val channels = channelRead.kept
@@ -100,7 +87,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
             val rows = StoreRows(channelRead.rows, channels.size, programRead.rows, programs.values.sumOf { it.length() })
             val present = channels.map { it.bt }.toSet()
             val newTypes = HashMap<String, TypeState>()
-            for (bt in TvGuide.TYPES) {
+            for (bt in Tuner.TYPES) {
                 if (bt !in present) { File(dir, "guide-$bt.json.gz").delete(); File(dir, "logos-$bt.json").delete(); continue }
                 val rows = programs[bt] ?: JSONArray()
                 val body = JSONObject().put("bt", bt).put("programs", rows).toString().toByteArray()
@@ -142,20 +129,23 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
             synchronized(this) {
                 types.clear(); types.putAll(newTypes)
                 channelsEtag = etagOf(channelsBody)
-                dirtySince = null
                 lastBuildError = null
                 storeRows = rows
                 lastBuildMs = System.currentTimeMillis() - started
                 save()
             }
+            done = true
         } catch (e: SecurityException) {
             synchronized(this) { lastBuildError = "noPermission" }
+            Log.w(TAG, "rebuild: $e")
+        } catch (e: NoAnswer) {
+            synchronized(this) { lastBuildError = "noAnswer" }
             Log.w(TAG, "rebuild: $e")
         } catch (e: Exception) {
             synchronized(this) { lastBuildError = e.javaClass.simpleName }
             Log.w(TAG, "rebuild: $e")
         } finally {
-            synchronized(this) { building = false }
+            freshness.end(made = done)
         }
     }
 
@@ -218,7 +208,7 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
             channelsEtag = o.optString("channelsEtag").ifEmpty { null }
             val l = o.optJSONObject("logosEtag") ?: JSONObject()
             for (bt in l.keys()) logosEtag[bt] = l.getString(bt)
-            tunerLastWrite = if (o.isNull("tunerLastWrite")) null else o.getLong("tunerLastWrite")
+            freshness.lastWrite = if (o.isNull("tunerLastWrite")) null else o.getLong("tunerLastWrite")
             storeRows = o.optJSONObject("storeRows")?.let(StoreRows::fromJson)
         } catch (e: Exception) {
             Log.w(TAG, "state: $e")
@@ -232,14 +222,12 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
         val l = JSONObject()
         for ((bt, e) in logosEtag) l.put(bt, e)
         val o = JSONObject().put("types", t).put("channelsEtag", channelsEtag ?: JSONObject.NULL).put("logosEtag", l)
-            .put("tunerLastWrite", tunerLastWrite ?: JSONObject.NULL)
+            .put("tunerLastWrite", freshness.lastWrite ?: JSONObject.NULL)
             .put("storeRows", storeRows?.toJson() ?: JSONObject.NULL)
         writeAtomic(stateFile, o.toString().toByteArray())
     }
 
     companion object {
         private const val TAG = "HelperSnapshots"
-        const val QUIET_MS = 10 * 60 * 1000L
-        const val MAX_WAIT_MS = 60 * 60 * 1000L
     }
 }

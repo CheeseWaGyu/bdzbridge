@@ -80,7 +80,7 @@ class Api(private val context: Context) {
     }
 
     private fun guide(req: Request, bt: String): Response {
-        if (bt !in TvGuide.TYPES) return Response.error(404, "noSuchType")
+        if (bt !in Tuner.TYPES) return Response.error(404, "noSuchType")
         if (!snapshots.hasAnyCopy) return notReady()
         val (gz, etag) = snapshots.guide(bt) ?: return Response.error(404, "noSuchType")
         if (req.header("if-none-match") == etag) return Response.notModified(etag)
@@ -89,7 +89,7 @@ class Api(private val context: Context) {
     }
 
     private fun logos(req: Request, bt: String): Response {
-        if (bt !in TvGuide.TYPES) return Response.error(404, "noSuchType")
+        if (bt !in Tuner.TYPES) return Response.error(404, "noSuchType")
         if (!snapshots.hasAnyCopy) return notReady()
         return cached(req, snapshots.logos(bt) ?: return Response.error(404, "noSuchType"))
     }
