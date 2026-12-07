@@ -1,0 +1,58 @@
+# The television's helper (helper/): its own tests, which run on the computer over its parts that are plain Kotlin,
+# and its lint, which among other things refuses a call to an API newer than the oldest Android it installs on
+# (minSdk). On a pull request or a push to main that changes the helper or this file. What the helper does with
+# the television's guide store is checked on a real television (LiveTVHelperTests), not here.
+#
+# The paths below keep it from running for the rest of the repository. Were it ever made a check a merge has to
+# wait for, a pull request that does not change the helper would wait for ever: it would then have to run for every
+# pull request and pass at once where nothing changed, as android.yml does.
+name: Helper
+
+on:
+  pull_request:
+    paths: ['helper/**', '.github/workflows/helper.yml']
+  push:
+    branches: [main]
+    paths: ['helper/**', '.github/workflows/helper.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helper-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Test and lint the helper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The runner's image has both; this installs one only if a later image has dropped it. The build-tools are
+      # the ones helper/app/build.gradle.kts names (buildToolsVersion).
+      - name: See that the SDK has platform 36 and the build-tools
+        run: |
+          missing=()
+          [ -d "$ANDROID_HOME/platforms/android-36" ] || missing+=("platforms;android-36")
+          [ -d "$ANDROID_HOME/build-tools/36.0.0" ] || missing+=("build-tools;36.0.0")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${missing[@]}"
+          fi
+
+      - name: Test and lint
+        working-directory: helper
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug

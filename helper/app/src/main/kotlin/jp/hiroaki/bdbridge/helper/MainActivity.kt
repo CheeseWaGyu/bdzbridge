@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         if (states.isEmpty()) {
             lines.add(if (snapshots.building) "番組表の写しを作っています" else if (granted) "番組表の写しはまだありません" else "")
         } else {
-            for (bt in TvGuide.TYPES) {
+            for (bt in Tuner.TYPES) {
                 val s = states[bt] ?: continue
                 lines.add("${typeLabel(bt)}: ${s.channels} 局、${s.programs} 番組、${format.format(Date(s.snapshotAt))} に写しました")
             }

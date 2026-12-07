@@ -12,9 +12,9 @@ import java.util.Locale
  * The television's inputs of the tuner's kind and what each has in the guide store, opened by テレビの入力を見る:
  * for a report of a television whose guide the helper cannot find, to say which input wrote what, and to see whether
  * a rule other than the tuner's names would find the same channels. Each input says whether the helper takes its
- * channels (the tuner's package and a type its name gives, TvGuide.typeOf), whether it is an app the television came
+ * channels (the tuner's package and a type its name gives, Tuner.typeOf), whether it is an app the television came
  * with, and how many channels and programmes it has, its channels by the type their network IDs say
- * (TvGuide.typeOfNetwork). The store is counted as the sheet opens, away from the screen's thread, and the rows come
+ * (Tuner.typeOfNetwork). The store is counted as the sheet opens, away from the screen's thread, and the rows come
  * when the count is done; an input the store has channels of is listed even where the platform does not list it.
  * Where the guide may not be read, the inputs are listed with no counts. Shown on the television alone.
  */
@@ -54,7 +54,7 @@ internal fun typeLabel(bt: String) = when (bt) {
 
 /** The type the helper takes an input's channels as, or null where it does not take them (TvGuide.channels). */
 private fun takenAs(id: String): String? =
-    if (id.substringBefore('/') == TvGuide.TUNER) TvGuide.typeOf(id) else null
+    if (id.substringBefore('/') == Tuner.PACKAGE) Tuner.typeOf(id) else null
 
 /**
  * A row for each input the platform lists or the store has channels of: the inputs the helper takes first, in the
@@ -67,7 +67,7 @@ private fun Context.inputRows(listed: List<TunerInput>?, counted: Map<String, In
         counted?.keys?.let { addAll(it) }
     }
     val order = compareBy<String>(
-        { takenAs(it)?.let { bt -> TvGuide.TYPES.indexOf(bt) } ?: TvGuide.TYPES.size },
+        { takenAs(it)?.let { bt -> Tuner.TYPES.indexOf(bt) } ?: Tuner.TYPES.size },
         { if (byId[it]?.preinstalled == true) 0 else 1 },
         { it })
     return ids.sortedWith(order).map { inputRow(it, byId[it], counted?.get(it), listed != null) }
@@ -92,7 +92,7 @@ private fun Context.inputRow(id: String, input: TunerInput?, rows: InputRows?, p
 private fun networks(counts: Map<String, Int>): String {
     val others = counts.keys.filter { it.startsWith(InputRows.OTHER) }
         .sortedBy { it.removePrefix(InputRows.OTHER).toIntOrNull() ?: Int.MAX_VALUE }
-    val keys = TvGuide.TYPES.filter { it in counts } + listOf(InputRows.NONE).filter { it in counts } + others
+    val keys = Tuner.TYPES.filter { it in counts } + listOf(InputRows.NONE).filter { it in counts } + others
     return keys.joinToString("、") { key ->
         val label = when {
             key == InputRows.NONE -> "なし"

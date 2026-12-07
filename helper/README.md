@@ -77,7 +77,9 @@ Mac か Windows のパソコンが、テレビと同じネットワークにあ�
 
 ## ビルド
 
-JDK 17 と Android SDK（platform 36、build-tools 36.0.0）があれば `./gradlew assembleDebug` で `app/build/outputs/apk/debug/recbridge-helper-debug.apk`、`./gradlew assembleRelease` で `app/build/outputs/apk/release/recbridge-helper.apk` ができます。依存ライブラリはありません。
+JDK 17 と Android SDK（platform 36、build-tools 36.0.0）があれば `./gradlew assembleDebug` で `app/build/outputs/apk/debug/recbridge-helper-debug.apk`、`./gradlew assembleRelease` で `app/build/outputs/apk/release/recbridge-helper.apk` ができます。APK に入る依存ライブラリはありません（テストだけが JUnit を使います）。
+
+`./gradlew test` で、テストがパソコンの上で走ります。テストするのは、テレビに触れない部分です: 写しを作り直す時機、チューナーの種別の見分け方、入力ごとの数え方、番組の付加データの読み方。番組表ストアから実際に読む部分は、実機で確かめます。
 
 release は、署名鍵の設定ファイルがあればそれで署名し、無ければ署名なしの APK になります。設定ファイルは、環境変数 `RECBRIDGE_HELPER_KEYS` で指定するか、`~/.config/recbridge-helper/key.properties` に置きます:
 

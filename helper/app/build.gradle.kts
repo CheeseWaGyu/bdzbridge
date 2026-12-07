@@ -73,7 +73,9 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
-// No dependencies on purpose: the platform's own HTTP, JSON and content APIs are enough, and a helper
-// that a reader can audit in one sitting is part of what it promises (see README.md).
+// Nothing goes into the APK, on purpose: the platform's own HTTP, JSON and content APIs are enough, and a helper
+// that a reader can audit in one sitting is part of what it promises (see README.md). The tests alone use JUnit:
+// they run on the computer (./gradlew test) over the parts that are plain Kotlin (app/src/test).
 dependencies {
+    testImplementation("junit:junit:4.13.2")
 }
