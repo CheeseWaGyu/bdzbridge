@@ -87,11 +87,18 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
     }
 
     fun rebuild(now: Long = System.currentTimeMillis()) {
+        // The changes noted up to now are what this read takes in. One noted while it reads marks the copy as behind
+        // again (noteChange) and is kept when the copy is done, so that a store written to as it was read, the tuner
+        // rewriting its programmes, say, is read again once it has gone quiet, not only after its next write.
+        val noted: Long?
         synchronized(this) {
             if (building) return
             building = true
+            noted = dirtySince
+            dirtySince = null
         }
         val started = System.currentTimeMillis()
+        var done = false
         try {
             val channelRead = TvGuide.channels(resolver)
             val channels = channelRead.kept
@@ -142,20 +149,27 @@ class Snapshots(private val dir: File, private val resolver: ContentResolver) {
             synchronized(this) {
                 types.clear(); types.putAll(newTypes)
                 channelsEtag = etagOf(channelsBody)
-                dirtySince = null
                 lastBuildError = null
                 storeRows = rows
                 lastBuildMs = System.currentTimeMillis() - started
                 save()
             }
+            done = true
         } catch (e: SecurityException) {
             synchronized(this) { lastBuildError = "noPermission" }
+            Log.w(TAG, "rebuild: $e")
+        } catch (e: NoAnswer) {
+            synchronized(this) { lastBuildError = "noAnswer" }
             Log.w(TAG, "rebuild: $e")
         } catch (e: Exception) {
             synchronized(this) { lastBuildError = e.javaClass.simpleName }
             Log.w(TAG, "rebuild: $e")
         } finally {
-            synchronized(this) { building = false }
+            synchronized(this) {
+                building = false
+                // A read that failed took nothing in: the copy is as behind as it was, from the first change noted.
+                if (!done) dirtySince = listOfNotNull(noted, dirtySince).minOrNull()
+            }
         }
     }
 

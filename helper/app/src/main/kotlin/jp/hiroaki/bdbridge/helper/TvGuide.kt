@@ -1,6 +1,7 @@
 package jp.hiroaki.bdbridge.helper
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONArray
@@ -32,6 +33,16 @@ class Channel(
  * cannot tie to the tuner's channels.
  */
 class Read<T>(val kept: T, val rows: Int)
+
+/**
+ * The store gave no cursor for a table, as ContentResolver.query does where the provider could not be reached. It is
+ * a failure of the read, never a table with no rows: taken for none, it would make a copy with no programmes, or with
+ * no channels and so no types at all.
+ */
+class NoAnswer(table: String) : Exception("the guide store gave no answer for $table")
+
+private fun ContentResolver.read(uri: Uri, projection: Array<String>): Cursor =
+    query(uri, projection, null, null, null) ?: throw NoAnswer(uri.lastPathSegment ?: uri.toString())
 
 /**
  * What the store shows of one TV input's channels, of every app and not only the tuner's: how many, what their
@@ -113,10 +124,10 @@ object TvGuide {
      */
     fun countByInput(cr: ContentResolver): Map<String, InputRows> {
         val tally = InputTally()
-        cr.query(CHANNELS, arrayOf("_id", "input_id", "original_network_id"), null, null, null)?.use { c ->
+        cr.read(CHANNELS, arrayOf("_id", "input_id", "original_network_id")).use { c ->
             while (c.moveToNext()) tally.channel(c.getLong(0), c.getString(1) ?: "", if (c.isNull(2)) null else c.getInt(2))
         }
-        cr.query(PROGRAMS, arrayOf("channel_id"), null, null, null)?.use { c ->
+        cr.read(PROGRAMS, arrayOf("channel_id")).use { c ->
             while (c.moveToNext()) if (!c.isNull(0)) tally.program(c.getLong(0))
         }
         return tally.rows()
@@ -127,7 +138,7 @@ object TvGuide {
         var rows = 0
         val projection = arrayOf("_id", "package_name", "input_id", "display_number", "display_name",
             "original_network_id", "transport_stream_id", "service_id", "service_type", "browsable", "internal_provider_data")
-        cr.query(CHANNELS, projection, null, null, null)?.use { c ->
+        cr.read(CHANNELS, projection).use { c ->
             while (c.moveToNext()) {
                 rows++
                 if (c.getString(1) != TUNER) continue
@@ -153,7 +164,7 @@ object TvGuide {
             "short_description", "long_description", "broadcast_genre", "canonical_genre", "content_rating",
             "video_width", "video_height", "internal_provider_flag1", "internal_provider_flag2",
             "internal_provider_flag3", "internal_provider_flag4", "internal_provider_data", "recording_prohibited")
-        cr.query(PROGRAMS, projection, null, null, null)?.use { c ->
+        cr.read(PROGRAMS, projection).use { c ->
             while (c.moveToNext()) {
                 rows++
                 val channel = byId[c.getLong(0)] ?: continue
