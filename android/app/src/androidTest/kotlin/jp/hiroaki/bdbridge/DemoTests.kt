@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -67,6 +69,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -971,6 +974,216 @@ class DemoTests {
         } finally {
             runBlocking { RecBridge.act { it.guide.goToNow() } }
         }
+    }
+
+    // MARK: the remote
+
+    /** The remote's round button on the screen in front. */
+    private val remoteButton = hasTestTag("remote-button")
+
+    /** The one line the remote says beside its power's button, while it says anything. */
+    private val remoteLine = hasTestTag("remote-line")
+
+    /** The remote, opened from its button on the screen in front, read and settled where it opens. */
+    private fun openTheRemote() {
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(remoteButton, 20_000) }
+        compose.onNode(remoteButton).performClick()
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasTestTag("remote-power"), 10_000) }
+        compose.waitForIdle()
+    }
+
+    /** The remote closed by the back key, as a person closes it, the sheet and the panel alike. */
+    private fun closeTheRemote() {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntilDoesNotExist(hasTestTag("remote-power"), 10_000)
+    }
+
+    /** Whether something matching comes within `millis`: for what is to stay away, waited for as long. */
+    private fun comesWithin(matcher: SemanticsMatcher, millis: Long): Boolean =
+        runCatching { compose.waitUntilAtLeastOneExists(matcher, millis) }.isSuccess
+
+    /** What the remote's line says, for a failure to name: its words, or nothing while it says none. */
+    private fun whatTheLineSays(): String =
+        compose.onAllNodes(remoteLine).fetchSemanticsNodes().joinToString(" / ") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
+        }
+
+    /** Where a node's top is in its own window. */
+    private fun top(node: SemanticsNodeInteraction): Float = node.fetchSemanticsNode().positionInRoot.y
+
+    /**
+     * Whether the keys are to stay where they are as the line comes: at the largest font scales the line goes under the
+     * row with the power's button, and the keys move with it (Remote.kt, `PowerRow`).
+     */
+    private fun keysStayAsTheLineComes(): Boolean {
+        var scale = 1f
+        scenario.onActivity { scale = it.resources.configuration.fontScale }
+        return scale < 1.5f
+    }
+
+    /**
+     * The remote's round button is on each of the five tabs once there is a recorder, and opens the remote there. A key
+     * pressed on the demo's recorder, which is on, says nothing, and the back key closes the remote.
+     */
+    @Test fun theRemoteOpensFromEveryTabAndAKeyOnTheDemosRecorderSaysNothing() {
+        openTheDemo()
+        for (tab in listOf("番組表", "検索", "予約", "録画", "設定")) {
+            destination(tab).performClick()
+            withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(remoteButton, 20_000) }
+            compose.onNode(remoteButton).assertIsDisplayed()
+            openTheRemote()
+            val home = hasTestTag("remote-key-home")
+            withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(home and isEnabled(), 10_000) }
+            compose.onNode(home).performClick()
+            val said = comesWithin(remoteLine, 3_000)
+            assertFalse("$tab: the key said 「${whatTheLineSays()}」", said)
+            closeTheRemote()
+        }
+    }
+
+    /**
+     * The recorder's power: its button puts the demo's recorder in standby, which the remote then says beside the
+     * button, the keys staying where they were. A key pressed then asks before the recorder is switched on. キャンセル
+     * sends nothing: the recorder is still in standby, and the key asks again. 電源を入れる switches it on, and the line
+     * goes.
+     */
+    @Test fun theRemoteAsksBeforeItSwitchesTheDemosRecorderOn() {
+        openTheDemo()
+        openTheRemote()
+        val home = compose.onNodeWithTag("remote-key-home")
+        val before = top(home)
+        compose.onNodeWithTag("remote-power").performClick()
+        val standby = "レコーダーは待機中です。ボタンを押すと、電源を入れるかを尋ねます。"
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(remoteLine and hasText(standby), 20_000) }
+        compose.waitForIdle()
+        if (keysStayAsTheLineComes()) assertEquals("the keys moved as the line came", before, top(home), 1f)
+
+        val question = hasText("レコーダーの電源を入れますか？")
+        home.performClick()
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(question, 20_000) }
+        compose.onNode(hasText("キャンセル") and hasClickAction()).performClick()
+        compose.waitUntilDoesNotExist(question, 10_000)
+        compose.onNode(remoteLine and hasText(standby)).assertExists()
+        home.performClick()
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(question, 20_000) }
+
+        compose.onNode(hasText("電源を入れる") and hasClickAction()).performClick()
+        compose.waitUntilDoesNotExist(question, 10_000)
+        withTheScreenOnFailure { compose.waitUntilDoesNotExist(remoteLine, 60_000) }
+        withTheScreenOnFailure {
+            compose.waitUntilAtLeastOneExists(hasTestTag("remote-key-home") and isEnabled(), 10_000)
+        }
+        home.performClick()
+        assertFalse("the recorder was not on after 電源を入れる", comesWithin(question, 3_000))
+        assertEquals("the key said 「${whatTheLineSays()}」", 0, compose.onAllNodes(remoteLine).fetchSemanticsNodes().size)
+        closeTheRemote()
+    }
+
+    /**
+     * With the demo's television added, the remote is turned to it by its choice of device: its buttons are the
+     * television's, the volume's among them, and its power's button puts it in standby, which the remote then says,
+     * the keys staying where they were.
+     */
+    @Test fun theRemoteTurnsToTheDemosTelevision() {
+        openTheDemo()
+        registerTheDemosTelevision()
+        destination("番組表").performClick()
+        openTheRemote()
+        val device = hasTestTag("remote-device")
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(device, 20_000) }
+        compose.onNodeWithTag("remote-key-options").assertExists()
+        compose.onAllNodes(hasTestTag("remote-key-volumeUp")).assertCountEquals(0)
+
+        compose.onNode(hasText("テレビ") and hasClickAction() and hasAnyAncestor(device)).performClick()
+        // Once the television's link has read the keys it lists, which it does as it connects after the registration.
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasTestTag("remote-key-volumeUp"), 20_000) }
+        compose.onNodeWithTag("remote-key-volumeDown").assertExists()
+        compose.onNodeWithTag("remote-key-mute").assertExists()
+        compose.onAllNodes(hasTestTag("remote-key-options")).assertCountEquals(0)
+
+        compose.waitForIdle()
+        val volume = compose.onNodeWithTag("remote-key-volumeUp")
+        val before = top(volume)
+        compose.onNodeWithTag("remote-power").performClick()
+        val standby = "テレビは待機中です。電源を入れると、ほかのボタンが使えます。"
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(remoteLine and hasText(standby), 20_000) }
+        compose.waitForIdle()
+        if (keysStayAsTheLineComes()) assertEquals("the keys moved as the line came", before, top(volume), 1f)
+        closeTheRemote()
+    }
+
+    /** In the guide's grid the zoom buttons stand to the left of the remote's button, centred on its height, apart. */
+    @Test fun theGridsZoomButtonsStandBesideTheRemotesButton() {
+        openTheDemo()
+        inTheGrid {
+            withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(remoteButton, 20_000) }
+            var density = 1f
+            scenario.onActivity { density = it.resources.displayMetrics.density }
+            val remote = compose.onNode(remoteButton).fetchSemanticsNode().boundsInRoot
+            for (label in listOf("表示を縮小", "表示を拡大")) {
+                val zoom = compose.onNode(hasContentDescription(label) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+                assertFalse("$label at $zoom met the remote's button at $remote", zoom.overlaps(remote))
+                assertTrue("$label was not left of the remote's button", zoom.right <= remote.left)
+                assertEquals("$label was not centred on the remote's button", remote.center.y, zoom.center.y, density)
+            }
+        }
+    }
+
+    /**
+     * On a wide screen the remote stands from its button over the list, as the iPad's popover does, with a reservation
+     * open in the pane beside the list: it ends left of the round button and left of where the pane begins, is whole
+     * on the screen, and once closed the pane still shows the reservation.
+     */
+    @Test fun onAWideScreenTheRemoteStandsOverTheListAndLeavesThePane() {
+        assumeTwoPanes()
+        openTheDemo()
+        theReservations()
+        val (first, _) = twoReservations()
+        openReservation(first)
+        var density = 1f
+        scenario.onActivity { density = it.resources.displayMetrics.density }
+        val root = compose.onRoot().fetchSemanticsNode()
+        // The pane, 400 dp, and its divider, 1 dp, at the window's right.
+        val paneBegins = root.positionOnScreen.x + root.size.width - 401 * density
+        val button = compose.onNode(remoteButton).fetchSemanticsNode()
+        assertTrue("the remote's button was over the pane", button.positionOnScreen.x + button.size.width <= paneBegins)
+
+        openTheRemote()
+        val panel = compose.onNodeWithTag("remote-panel").fetchSemanticsNode()
+        val panelEnds = panel.positionOnScreen.x + panel.size.width
+        assertTrue("the remote, ending at $panelEnds, met its button at ${button.positionOnScreen.x}",
+                   panelEnds <= button.positionOnScreen.x)
+        assertTrue("the remote, ending at $panelEnds, was over the pane, which begins at $paneBegins", panelEnds <= paneBegins)
+        assertTrue("the remote was off the screen's left", panel.positionOnScreen.x >= root.positionOnScreen.x)
+        assertTrue("the remote was off the screen's top", panel.positionOnScreen.y >= root.positionOnScreen.y)
+        closeTheRemote()
+        assertTrue("the pane no longer showed the reservation", count(first) == 2)
+        // By where it is laid out, not by what of it is in sight (`inThePane`): on a window 800 dp tall the delete is
+        // below the pane's foot, under the reservation's summary and details, and what is out of sight has no bounds.
+        val delete = compose.onNodeWithText("予約を削除").fetchSemanticsNode()
+        assertTrue("the delete, at ${delete.positionInRoot.x}, was not in the pane",
+                   delete.positionInRoot.x >= root.size.width - 401 * density)
+    }
+
+    /**
+     * On a wide screen, the remote open on its panel goes onto a sheet as the device is turned and back onto a panel as
+     * it is turned back, with the page it was turned to: the one window to the model goes with it.
+     */
+    @Test fun onAWideScreenTheRemoteOpenWhenTheDeviceIsTurnedKeepsItsPage() {
+        assumeTwoPanes()
+        openTheDemo()
+        openTheRemote()
+        compose.onNodeWithTag("remote-panel").assertExists()
+        compose.onNode(hasText("数字と色") and hasClickAction() and hasAnyAncestor(hasTestTag("remote-page"))).performClick()
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasTestTag("remote-key-num1"), 10_000) }
+        turned {
+            compose.waitUntilDoesNotExist(hasTestTag("remote-panel"), 10_000)
+            withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasTestTag("remote-key-num1"), 10_000) }
+            compose.onNodeWithTag("remote-power").assertExists()
+        }
+        withTheScreenOnFailure { compose.waitUntilAtLeastOneExists(hasTestTag("remote-panel"), 10_000) }
+        compose.onNodeWithTag("remote-key-num1").assertExists()
+        closeTheRemote()
     }
 
     @Test fun leavingTheDemoSaysNoRecorderIsAddedAndOffersTheSearch() {

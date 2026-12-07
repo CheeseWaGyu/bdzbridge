@@ -181,13 +181,19 @@ public final class RemoteState {
         return device == .tv ? Self.televisionInStandby : Self.recorderInStandby
     }
 
-    /// The recorder's line while the sheet waits on the recorder, as the screens that speak of the recorder while
-    /// they wait read it (`AppModel.recorderBusy`): from 電源を入れる until the recorder has answered, and while a
-    /// press of the sheet's own is out to it -- one that wakes it first, or switches it on from standby, saying how
-    /// long that has taken. Only while the remote is turned to the recorder; nil otherwise, and nil for a television,
-    /// which is never woken.
+    /// The recorder's line while the sheet waits on the recorder for what takes it seconds, as the screens that speak
+    /// of the recorder while they wait read it (`AppModel.recorderBusy`): from 電源を入れる until the recorder has
+    /// answered; while a press of the power's button is out to it, which switches a recorder in standby on, saying
+    /// how long that has taken; and while a press is out to it with the recorder no longer connected -- the check
+    /// before the press met silence -- the press waiting for the link to be made again, the recorder woken first
+    /// where it has to be. A press made while the recorder is not connected is not sent, and comes back at once. A
+    /// press out to a connected recorder says nothing while it is out, whatever else the app is doing with the
+    /// recorder: that line is the app's other work, which the strip says and the sheet has none of. Only while the
+    /// remote is turned to the recorder; nil otherwise, and nil for a television, which is never woken.
     public var progress: String? {
-        guard device == .recorder, waitingForPower || beingSent?.device == .recorder else { return nil }
+        guard device == .recorder else { return nil }
+        let waitedOn = beingSent.map { $0.device == .recorder && ($0.isPower || !model.connected) } ?? false
+        guard waitingForPower || waitedOn else { return nil }
         return model.recorderBusy
     }
 

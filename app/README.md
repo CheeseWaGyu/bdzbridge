@@ -2126,7 +2126,9 @@ buttons; and the three pages at the foot. The line is beside the power's button,
 goes, so that the keys stay where they are under the finger; at the accessibility text sizes, where there is no
 room beside the button, it goes under that row. The remote has no strip, which a recording's sheet has: the strip
 says whatever the app is doing, and came and went above the keys. Its own line says the recorder's line while
-the remote waits on the recorder -- for it to come on, or for a press that first has to wake it. A device known
+the remote waits on the recorder for what takes seconds -- for it to come on, after 電源を入れる or the power's
+button, or for a press whose check met silence and which waits while the recorder is woken. A press out to a
+connected recorder says nothing, whatever else the app is doing with the recorder. A device known
 to be in standby has its buttons drawn fainter and pressable all the same, and a press on a recorder in standby
 asks before the recorder is switched on.
 

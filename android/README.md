@@ -87,7 +87,8 @@ television has been sent; the settings say the time under either.
   every screen, as the model chooses and words its line and its button, and the one a recording's sheet and a new
   condition's form have of their own, without the demo's line),
   `Search.swift` (the search, whose window runs for as long as the
-  screen is on what the iOS screen runs with `task(id:)`), `Settings.swift` (the settings, whose fields keep what is typed and
+  screen is on what the iOS screen runs with `task(id:)`), `Remote.swift` (the remote's round button, and the remote,
+  a window made as it opens and ended as it closes, over a state of its own), `Settings.swift` (the settings, whose fields keep what is typed and
   take the model's value when the model sets them itself), `Television.swift` (the television's sheets, its part of
   the settings and the televisions a search found), `Kept.swift` (where the television's registration and the
   helper's token are kept, sealed by `KeystoreSealer` in `app/.../Kept.kt` with a key the Android Keystore keeps), `Night.swift` (the overnight run, and the rule that it goes only on the network of a device
@@ -109,7 +110,8 @@ television has been sent; the settings say the time under either.
   composed), `Search.kt`, `Lists.kt`, `Panes.kt` (the pane beside a list on a wide window, the list and the top app bar
   at the same place whatever the width, what is refused while what is open in the pane is held, and what it says while
   nothing is), `Recordings.kt` (the job's bar, a programme's page, the duplicates), `Conditions.kt` (the keyword
-  conditions' page and the full-screen form for a new one), `Devices.kt`, `Sheets.kt` (the sheets, which open at once
+  conditions' page and the full-screen form for a new one), `Remote.kt` (the remote's round button on each tab's
+  screen, the room it is given, and the remote on its sheet or its panel), `Devices.kt`, `Sheets.kt` (the sheets, which open at once
   with what the row says and fill in as their window is read, the window the screen opened for what is open, whichever
   form shows it), `Settings.kt` (the settings and ご利用上の注意), `Television.kt` (the television's sheets, the
   televisions a search found, and the television's 対応状況), `Channels.kt` (the stations' page, a station dragged by
@@ -149,6 +151,36 @@ that one does nothing, as iOS runs no night twice. WorkManager adds to the manif
 `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`, its initializer, services and receivers, and Room's invalidation
 service, and keeps its database in `no_backup/`. The app's manifest takes `FOREGROUND_SERVICE` out again, as the run
 is never a foreground service, so that the app asks for what `docs/privacy.md` lists and no more (`PermissionsTests`).
+
+## The remote
+
+A round button at the lower right of each of the five tabs' own screens opens a remote for the recorder and for the
+television, once there is either (`RemoteButtonPlace`, over the model's `AppModel.offersRemote`). It is put on the
+screen's content, under the top app bar and the strip, so the pages opened over the screens -- a programme's page, the
+stations, the keyword conditions, what the television speaks -- go over it and have none. On a window 840 dp wide or
+more it stands on the list's side of the pane beside the list, never over the pane, and is refused with the list while
+what is open in the pane is held. A list leaves room at its end for it, the guide's grid too; a bar at the foot of the
+content -- the duplicates' delete -- lifts it (`liftsTheRemoteButton`), as a Scaffold's bottom bar does by being outside
+the content; and it is left down behind the keyboard. In the grid the zoom buttons, which had that corner, stand to its
+left, centred on its height.
+
+The remote is laid out from the model's state of one opening of it (`RemoteState`), made as the button is pressed and
+let go of as the remote closes, as the iOS app does: the device it is turned to, in a row of its own where there are
+two; the one line it speaks in, at the start of a row with the power's button at the end; the page's buttons, which
+scroll; and the three pages at the foot. The row is as tall as the power's button or three lines of the line, whichever
+is more, whether or not anything is said, so that the keys stay where they are under the finger as the line comes and
+goes, on a narrow phone too; at the largest font scales the line goes under the row. It has no strip: the line says the
+recorder's line while the remote waits on the recorder. What a press comes to and what is said of it are the state's,
+and every word on the remote is the model's. A device known to be in standby has its keys drawn fainter and pressable
+all the same, and a key on a recorder in standby asks before the recorder is switched on. A press is a light tap to the
+hand. The arrows and the transport keys are laid out left to right whatever way the reader's language runs.
+
+On a window narrower than 840 dp the remote is a bottom sheet at its full height. On one 840 dp wide or more it is a
+panel standing from the button to its start side, over the list, as the iPad's popover stands: its end edge clear of
+the button, its foot level with the button's, about a phone's size, narrowed or shortened where the window has less room
+to the button's start or above it, and one height whatever the page, so that a page does not move what is above the
+keys. It is modal, as a popover is: a press outside it closes it and goes no further, and the back key closes it. A turn
+or a resize across 840 dp while it is open moves it from the one to the other with the one window it has to the model.
 
 ## What has to be in place
 
@@ -190,7 +222,8 @@ JAVA_HOME=<the JDK's home> swift test --disable-sandbox
 
 `app/src/androidTest` drives the demo through the screens on a device or an emulator: the guide opening at what is
 on now, a programme's sheet, another day, the grid with a block's sheet and its zoom buttons, the reservations and the
-recordings, and leaving the demo. Before the model first opens it deletes what the app keeps, a saved address among
+recordings, the remote on every tab, its question before the demo's recorder is switched on and the demo's television
+on it, and leaving the demo. Before the model first opens it deletes what the app keeps, a saved address among
 it, and it uses only the demo, so it reaches nothing on the LAN. `NightTests` sees the overnight run asked for once the
 app has started, and runs the worker itself in the demo. With more than one device attached, name the one to use:
 

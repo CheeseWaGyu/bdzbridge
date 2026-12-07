@@ -466,11 +466,11 @@ final class RemoteStateTests: XCTestCase {
         expectEqual(await recorder.keys.filter { $0 == "POWER" }.count, 1, "the power key was sent to it in standby")
     }
 
-    /// While a press of the sheet's own is out to the recorder -- one waiting for the recorder to wake, or behind
-    /// its other work -- the sheet says the recorder's line, as the screens say it. Not the line of the app's other
-    /// work with nothing of the sheet's out, nor once the press has come back; not while the remote is turned to the
-    /// television, nor for a press out to the television.
-    func testTheRecordersLineIsSaidWhileAPressOfTheSheetsOwnIsOutToIt() async throws {
+    /// A key out to a connected recorder says nothing while it is out, whatever else the app is doing with the
+    /// recorder: the line of that other work is the strip's, and the sheet has none. The power's button, out to a
+    /// recorder in standby as it is switched on, says the recorder's line, on the recorder's remote alone and for as
+    /// long as it is out. Not for a press out to the television.
+    func testAKeyOutToAConnectedRecorderSaysNothingAndThePowersButtonItsLine() async throws {
         let recorder = KeyedRecorder(), television = KeyedTelevision()
         addTeardownBlock {
             await recorder.letGo()
@@ -486,14 +486,26 @@ final class RemoteStateTests: XCTestCase {
         await recorder.hold(Self.key)
         try press("home", on: remote)
         try await until("the key never reached the recorder") { await recorder.holding == 1 }
-        XCTAssertEqual(remote.progress, "録画一覧を取得中")
+        XCTAssertTrue(model.connected)
+        XCTAssertNil(remote.progress, "the line of other work was said while a key was out to a connected recorder")
+        await recorder.letGo()
+        try await until("the key never came back") { await recorder.keys == ["HOME"] }
+        XCTAssertNil(remote.progress)
+        XCTAssertNotNil(model.recorderBusy, "the line of other work went with the key")
+
+        expectEqual(await model.press(.power), .pressed, "the recorder was not put into standby")
+        await recorder.hold(Self.power)
+        try press("power", on: remote)
+        try await until("the recorder was never switched on") { await recorder.holding == 1 }
+        XCTAssertNotNil(remote.progress, "the recorder's line was not said while its power's button was out")
+        XCTAssertEqual(remote.progress, model.recorderBusy)
         remote.choose(.tv)
         XCTAssertNil(remote.progress, "the recorder's line was said on the television's remote")
         remote.choose(.recorder)
-        XCTAssertEqual(remote.progress, "録画一覧を取得中", "the press still out was not waited on")
+        XCTAssertNotNil(remote.progress, "the power's button still out was not waited on")
         await recorder.letGo()
-        try await until("the key never came back") { await recorder.keys == ["HOME"] && remote.progress == nil }
-        XCTAssertNotNil(model.recorderBusy, "the line of other work went with the key")
+        try await until("the power's button never came back") { remote.progress == nil }
+        expectTrue(await recorder.isOn, "the recorder was not switched on")
 
         remote.choose(.tv)
         await television.hold("getPowerStatus")
@@ -502,6 +514,43 @@ final class RemoteStateTests: XCTestCase {
         XCTAssertNil(remote.progress, "the recorder's line was said for a press out to the television")
         await television.letGo()
         endARecorderLine(line, on: model)
+    }
+
+    /// A key pressed while the recorder is being made sure of joins that check: the recorder still connected, it
+    /// says nothing. Silent to the check, the recorder is no longer connected and is woken, the key waiting for the
+    /// link to be made again: the sheet says the recorder's line meanwhile, and nothing once the key has gone.
+    func testAKeyWaitingWhileTheRecorderIsWokenSaysItsLine() async throws {
+        let recorder = KeyedRecorder()
+        addTeardownBlock { await recorder.letGo() }
+        let bench = try aBench()
+        try await bench.cacheAGuide()
+        bench.keep(mac: WhichRecorderTests.firstsMAC)
+        let model = bench.model(recorder: recorder)
+        await model.start()
+        try await untilConnected(model)
+        let remote = RemoteState(model: model)
+        await remote.opened()
+
+        await recorder.hold("description.xml")
+        await recorder.answerNext("description.xml", with: .silence)
+        let check = Task { await makeSure(model) }
+        try await until("the recorder was never made sure of") { await recorder.holding == 1 }
+        try press("home", on: remote)
+        // Nothing says the key has joined the check, which has no line: a moment for it to.
+        try await Task.sleep(for: .milliseconds(300))
+        expectEqual(await recorder.keys, [], "the key went before the check had answered")
+        XCTAssertTrue(model.connected)
+        XCTAssertNil(remote.progress, "a key out to a connected recorder said something")
+
+        // Silent to the check, which wakes it; the waking's own asks are held.
+        await recorder.letTheFirstGo()
+        try await until("the recorder's line was never said as it was woken") { remote.progress != nil }
+        XCTAssertFalse(model.connected)
+        XCTAssertEqual(remote.progress, model.recorderBusy)
+        await recorder.letGo()
+        try await until("the key never went") { await recorder.keys == ["HOME"] }
+        try await until("the line stayed once the key had gone") { remote.progress == nil }
+        _ = await check.value
     }
 
     /// What a television's keys come to: in standby, a key is not sent and what waited behind it is dropped, which
@@ -770,6 +819,12 @@ actor KeyedRecorder: HTTPTransport {
         holds = nil
         for request in held { request.resume() }
         held = []
+    }
+
+    /// Lets the request held longest go, and holds the next as before.
+    func letTheFirstGo() {
+        guard !held.isEmpty else { return }
+        held.removeFirst().resume()
     }
 
     /// Answers the next request of `action` with `answer` in place of the demo's.

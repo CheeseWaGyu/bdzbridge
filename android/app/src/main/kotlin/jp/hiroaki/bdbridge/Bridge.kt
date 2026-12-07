@@ -21,6 +21,8 @@ import jp.hiroaki.bdbridge.bridge.NightRun
 import jp.hiroaki.bdbridge.bridge.ProgrammeSheetWindow
 import jp.hiroaki.bdbridge.bridge.RecBridgeApp
 import jp.hiroaki.bdbridge.bridge.RecordingsWindow
+import jp.hiroaki.bdbridge.bridge.RemoteOfferWindow
+import jp.hiroaki.bdbridge.bridge.RemoteWindow
 import jp.hiroaki.bdbridge.bridge.ReservationSheetWindow
 import jp.hiroaki.bdbridge.bridge.ReservationsWindow
 import jp.hiroaki.bdbridge.bridge.ScreenListener
@@ -65,6 +67,7 @@ object RecBridge {
         val reservations: ReservationsWindow, val recordings: RecordingsWindow, val strip: StripWindow,
         val sheetStrip: StripWindow,
         val settings: SettingsWindow, val search: SearchWindow, val job: JobWindow, val duplicates: DuplicatesWindow,
+        val remoteOffer: RemoteOfferWindow,
     )
 
     private val _devices = MutableStateFlow<Devices?>(null)
@@ -77,6 +80,7 @@ object RecBridge {
     private val _search = MutableStateFlow<Search?>(null)
     private val _job = MutableStateFlow<JobBar?>(null)
     private val _duplicates = MutableStateFlow<Duplicates?>(null)
+    private val _remoteOffer = MutableStateFlow<RemoteOffer?>(null)
     val devices: StateFlow<Devices?> = _devices
     val guide: StateFlow<Guide?> = _guide
     val reservations: StateFlow<Reservations?> = _reservations
@@ -87,6 +91,8 @@ object RecBridge {
     val search: StateFlow<Search?> = _search
     val job: StateFlow<JobBar?> = _job
     val duplicates: StateFlow<Duplicates?> = _duplicates
+    /** The remote's round button on each tab's screen: whether it is offered, and its name. */
+    val remoteOffer: StateFlow<RemoteOffer?> = _remoteOffer
 
     /**
      * Runs `work` where nothing a screen does cancels it: for what has to finish whatever becomes of the screen that
@@ -188,7 +194,8 @@ object RecBridge {
             val windows = Windows(app, call { app.devices(arena) }, app.guide(arena), call { app.reservations(arena) },
                                   call { app.recordings(arena) }, app.strip(arena), app.sheetStrip(arena),
                                   call { app.settings(arena) },
-                                  call { app.search(arena) }, app.job(arena), call { app.duplicates(arena) })
+                                  call { app.search(arena) }, app.job(arena), call { app.duplicates(arena) },
+                                  app.remoteOffer(arena))
             watch({ windows.devices.observe(it) }, { Devices(call { windows.devices.read(arena) }) }, _devices)
             watch({ windows.guide.observe(it) }, { Guide(call { windows.guide.read(arena) }) }, _guide)
             watch({ windows.reservations.observe(it) }, { Reservations(call { windows.reservations.read(arena) }) }, _reservations)
@@ -199,6 +206,7 @@ object RecBridge {
             watch({ windows.search.observe(it) }, { Search(call { windows.search.read(arena) }) }, _search)
             watch({ windows.job.observe(it) }, { JobBar(call { windows.job.read(arena) }) }, _job)
             watch({ windows.duplicates.observe(it) }, { Duplicates(call { windows.duplicates.read(arena) }) }, _duplicates)
+            watch({ windows.remoteOffer.observe(it) }, { RemoteOffer(call { windows.remoteOffer.read(arena) }) }, _remoteOffer)
             // The box starts with what the model has in it; nothing but the reader changes it after that.
             launch { searchField.follow(search.filterNotNull().first().query, 0) }
             launch { devices.collect { shown -> shown?.let { devicesHostField.follow(it.typedHost, it.hostSet) } } }
@@ -466,6 +474,9 @@ object RecBridge {
     /** The sheet that registers with the helper on the television added. */
     suspend fun openHelperRegister(): HelperRegisterHandle = HelperRegisterHandle(ask { it.app.registerHelper(arena) })
 
+    /** The remote, opened from its round button: one opening of it, with a window of its own until it closes. */
+    suspend fun openRemote(): RemoteHandle = RemoteHandle(ask { it.app.remote(arena) })
+
     /** 対応状況を調べる: what the television added says it speaks, as text to copy. */
     suspend fun tvCapabilities(): String = ask { it.settings.tvCapabilities() }
 
@@ -634,6 +645,29 @@ object RecBridge {
         }
         fun typeCode(text: String) = inTurn.trySend { call<Void> { window.typeCode(text) } }.let {}
         fun press() = inTurn.trySend { call<Void> { window.press() } }.let {}
+    }
+
+    /**
+     * The remote. What is chosen and pressed goes to Swift one after the other in the order it was done, and its closing
+     * after them all: the presses are sent to the device in the order they were made, and 電源を入れる and the
+     * question's closing, either way round, reach the state as the reader answered.
+     */
+    class RemoteHandle(private val window: RemoteWindow) :
+        Sheet<Remote>({ window.observe(it) }, { Remote(call { window.read(arena) }) }) {
+        private val inTurn = Channel<suspend () -> Unit>(Channel.UNLIMITED).also { operations ->
+            scope.launch { for (operation in operations) operation() }
+        }
+        private fun later(operation: suspend () -> Unit) = inTurn.trySend(operation).let {}
+
+        override suspend fun ended() {
+            inTurn.send { call<Void> { window.closed() } }
+            inTurn.close()
+        }
+        fun choose(device: String) = later { call<Void> { window.choose(device) } }
+        fun turnTo(page: String) = later { call<Void> { window.turnTo(page) } }
+        fun press(id: String) = later { call<Void> { window.press(id) } }
+        fun confirmSwitchOn() = later { call<Void> { window.confirmSwitchOn() } }
+        fun askClosed() = later { call<Void> { window.askClosed() } }
     }
 
     class ReservationSheetHandle(private val window: ReservationSheetWindow) :
@@ -1057,6 +1091,44 @@ private fun Strip(it: jp.hiroaki.bdbridge.bridge.StripLine) =
 
 /** A value with its words, as a picker offers it. */
 data class Labelled(val code: String, val label: String)
+
+/** The remote's round button (`RemoteOfferWindow`): whether there is a device to open it for, and its name. */
+data class RemoteOffer(val offered: Boolean, val label: String)
+
+private fun RemoteOffer(it: jp.hiroaki.bdbridge.bridge.RemoteOffer) = RemoteOffer(it.isOffered, it.label)
+
+/**
+ * One button of the remote: `glyph` is the model's name for the mark it shows in place of its words, `tint` the colour
+ * of a colour button, each empty where it has none; `spoken` is what a screen reader says of it.
+ */
+data class RemoteKey(val id: String, val label: String, val glyph: String, val tint: String, val spoken: String)
+
+/** A group of the page's buttons: a `row`, the `pad` (up, left, confirm, right, down) or a `grid` of `columns`. */
+data class RemoteBlock(val kind: String, val columns: Int, val keys: List<RemoteKey>)
+
+/**
+ * The remote (`RemoteWindow`), as the model has it: the devices and the one it is turned to, the pages and the one on
+ * screen with its buttons, the power's button where the device has one, the one line's three sources, and the question
+ * before the recorder is switched on, while it is up, in the model's words.
+ */
+data class Remote(
+    val devices: List<Labelled>, val device: String, val pages: List<Labelled>, val page: String,
+    val blocks: List<RemoteBlock>, val power: RemoteKey?, val progress: String, val failure: String, val note: String,
+    val subdued: Boolean, val holdsKeys: Boolean, val asked: Asked?,
+)
+
+private fun RemoteKey(it: jp.hiroaki.bdbridge.bridge.RemoteKey) = RemoteKey(it.id, it.label, it.glyph, it.tint, it.spoken)
+
+private fun Remote(it: jp.hiroaki.bdbridge.bridge.RemoteScreen) = Remote(
+    labelled(it.getDevices(arena)), it.device, labelled(it.getPages(arena)), it.page,
+    it.getBlocks(arena).map { block ->
+        RemoteBlock(block.kind, block.columns.toInt(), block.getKeys(arena).map { key -> RemoteKey(key) })
+    },
+    if (it.isHasPower) RemoteKey(it.getPower(arena)) else null, it.progress, it.failure, it.note, it.isSubdued,
+    it.isHoldsKeys,
+    // The question as the sheets put theirs up (`AskDialog`): 電源を入れる, and キャンセル that closes it.
+    if (it.isAsking) Asked("", it.askTitle, it.askMessage, it.confirmLabel, false, it.cancelLabel) else null,
+)
 
 /**
  * The one question or answer up at a time on a sheet. `action` is empty where there is only the closing button; `key`
