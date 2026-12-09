@@ -1,0 +1,89 @@
+# bdzbridge を Home Assistant のエンティティにするための package (Phase 2)。
+#
+# 置き場所: /config/packages/bdzbridge.yaml
+#   configuration.yaml に次の行が無ければ足す:
+#     homeassistant:
+#       packages: !include_dir_named packages
+#
+# 事前に /config/secrets.yaml へ1行 (値は "Bearer " 込みで入れる):
+#   bdzbridge_auth: "Bearer <アドオンで設定した api_token>"
+#
+# 接続先は 127.0.0.1。HA Core とアドオンはどちらもホストネットワークで動くため、
+# LAN を経由せずに届く (bind_host を 0.0.0.0 にしておくこと)。
+# 配置後に HA を再起動すると、以下のエンティティができる。
+#   binary_sensor.bdz_recorder_on / binary_sensor.bdz_recorder_reachable
+#   sensor.bdz_recorder_power / sensor.bdz_recorder_play_state
+#   sensor.bdz_hdd_free / sensor.bdz_usb_hdd_free
+#   sensor.bdz_reservations_count / sensor.bdz_next_reservation
+#   sensor.bdz_epg_programs / sensor.bdz_firmware
+# アクションは rest_command.bdzbridge_power_on / rest_command.bdzbridge_epg_refresh。
+
+rest:
+  - resource: "http://127.0.0.1:8000/api/v1/recorder"
+    headers:
+      Authorization: !secret bdzbridge_auth
+    scan_interval: 60
+    sensor:
+      - name: "BDZ Recorder Power"
+        unique_id: bdzbridge_recorder_power
+        value_template: "{{ value_json.power }}"
+      - name: "BDZ Recorder Play State"
+        unique_id: bdzbridge_recorder_play_state
+        value_template: "{{ value_json.play }}"
+      - name: "BDZ HDD Free"
+        unique_id: bdzbridge_hdd_free
+        unit_of_measurement: "GB"
+        device_class: data_size
+        state_class: measurement
+        value_template: "{{ (value_json.storage.free_bytes / 1000000000) | round(1) if value_json.storage else 'unknown' }}"
+      - name: "BDZ USB HDD Free"
+        unique_id: bdzbridge_usb_hdd_free
+        unit_of_measurement: "GB"
+        device_class: data_size
+        state_class: measurement
+        value_template: "{{ (value_json.usb.free_bytes / 1000000000) | round(1) if value_json.usb and value_json.usb.free_bytes is not none else 'unknown' }}"
+      - name: "BDZ EPG Programs"
+        unique_id: bdzbridge_epg_programs_td
+        unit_of_measurement: "programs"
+        state_class: measurement
+        value_template: "{{ value_json.epg.td.programs }}"
+      - name: "BDZ Firmware"
+        unique_id: bdzbridge_firmware
+        value_template: "{{ value_json.firmware }}"
+    binary_sensor:
+      - name: "BDZ Recorder On"
+        unique_id: bdzbridge_recorder_on
+        device_class: power
+        value_template: "{{ value_json.power in ['PowerInternalOn', 'PowerOn'] }}"
+      - name: "BDZ Recorder Reachable"
+        unique_id: bdzbridge_recorder_reachable
+        device_class: connectivity
+        value_template: "{{ value_json.reachable }}"
+
+  - resource: "http://127.0.0.1:8000/api/v1/reservations"
+    headers:
+      Authorization: !secret bdzbridge_auth
+    scan_interval: 300
+    sensor:
+      - name: "BDZ Reservations Count"
+        unique_id: bdzbridge_reservations_count
+        unit_of_measurement: "reservations"
+        state_class: measurement
+        value_template: "{{ value_json | count }}"
+      - name: "BDZ Next Reservation"
+        unique_id: bdzbridge_next_reservation
+        value_template: "{{ value_json[0].title if value_json else 'なし' }}"
+
+rest_command:
+  # EW510 の電源ONは WoL ではなく SOAP の X_PowerControl が正道 (アドオンの /recorder/power)。
+  # テレビも CEC で一緒に点くので、実行タイミングに注意。
+  bdzbridge_power_on:
+    url: "http://127.0.0.1:8000/api/v1/recorder/power"
+    method: POST
+    headers:
+      Authorization: !secret bdzbridge_auth
+  bdzbridge_epg_refresh:
+    url: "http://127.0.0.1:8000/api/v1/epg/refresh"
+    method: POST
+    headers:
+      Authorization: !secret bdzbridge_auth
