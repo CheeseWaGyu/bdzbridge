@@ -31,6 +31,16 @@ async def main():
             print(f"  newest: {titles[0].title!r}")
         disk = await c.xsrs.record_destination_info("HDD")
         print(f"HDD: total={disk['total_bytes']/1e9:.1f} GB free={disk['free_bytes']/1e9:.1f} GB")
+        usb = await c.xsrs.usb_disk()
+        if usb is None:
+            print("USB HDD: not registered / not connected")
+        else:
+            print(f"USB HDD: name={usb.name!r} mounted={usb.mounted} "
+                  f"total={(usb.total_bytes or 0)/1e9:.1f} GB free={(usb.free_bytes or 0)/1e9:.1f} GB")
+            usb_titles = await c.xsrs.list_titles_all(destination="USBHDD")
+            print(f"USB titles: {len(usb_titles)}")
+            if usb_titles:
+                print(f"  newest: {usb_titles[0].title!r}")
         for bt in ("td", "bs", "cs"):
             try:
                 services = await c.fetch_epg(bt)
