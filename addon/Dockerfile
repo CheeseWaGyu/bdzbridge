@@ -2,6 +2,11 @@
 # Stage 1 builds the PWA (web/) with vite; stage 2 is the HA base image with the
 # FastAPI server. The app/ tree is a synced copy of server/ + web/ — regenerate it
 # with deploy/sync_addon.sh, never edit app/ by hand.
+#
+# BUILD_FROM must be declared before the first FROM: an ARG declared between stages
+# is out of scope for a later FROM and BuildKit resolves it to blank.
+
+ARG BUILD_FROM=ghcr.io/home-assistant/base:latest
 
 FROM node:20-alpine AS webbuild
 WORKDIR /web
@@ -10,7 +15,6 @@ RUN npm ci
 COPY app/web/ ./
 RUN npm run build
 
-ARG BUILD_FROM=ghcr.io/home-assistant/base:latest
 FROM ${BUILD_FROM}
 
 # HA のベースイメージは版により Alpine / Debian の両方があるため、両対応にする (muse-mail と同じ分岐)
