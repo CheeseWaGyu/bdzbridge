@@ -40,8 +40,11 @@ async def main():
             if services is None:
                 print(f"EPG {bt}: none (404/416)")
             else:
-                events = sum(len(s.events) for s in services)
-                print(f"EPG {bt}: {len(services)} services, {events} events")
+                programs = sum(len(s.programs) for s in services)
+                print(f"EPG {bt}: {len(services)} services, {programs} programs")
+                if services and services[0].programs:
+                    p = services[0].programs[0]
+                    print(f"  sample: [{services[0].name}] {p.start} {p.title!r}")
         logos = await c.fetch_logos("td")
         print(f"logos td: {len(logos) if logos else 0}")
     finally:
