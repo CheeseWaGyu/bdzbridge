@@ -1,0 +1,33 @@
+name: "RecBridge (bdzbridge)"
+version: "0.1.0"
+slug: "bdzbridge"
+description: "番組表・録画予約ブリッジ for Sony BDZ レコーダー (BDZ-EW510 検証済み)"
+url: "https://github.com/CheeseWaGyu/bdzbridge"
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: services
+boot: auto
+# EW510 は同一LANセグメントからのSOAPしか受け付けないため、ホストネットワークで動かす。
+# これにより送信元IPがHAホストのLAN IPになり、SSDP探索・/24スキャン・WoLブロードキャストも届く。
+host_network: true
+# ポートは host_network のためホストの 8000 をそのまま使う (run.sh の BDZBRIDGE_BIND_PORT)。
+# 公開範囲はLAN内のみ。APIは Bearer トークン必須。
+options:
+  api_token: ""
+  recorder_host: "192.168.0.11"
+  recorder_mac: ""
+  epg_refresh_hours: 3.0
+  default_quality: "LSR"
+  notify_free_gb: 0.0
+  log_level: "info"
+schema:
+  api_token: password?
+  recorder_host: str?
+  recorder_mac: str?
+  epg_refresh_hours: float(0.5,24.0)
+  default_quality: list(DR|XR|XSR|SR|LSR|LR|ER|EER)
+  notify_free_gb: float(0.0,10000.0)
+  log_level: list(debug|info|warning|error)
+# 永続化はアドオン標準の /data を使う (SQLite: /data/bdzbridge.sqlite3)。map 指定は不要。
