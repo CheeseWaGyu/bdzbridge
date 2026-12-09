@@ -45,7 +45,10 @@ def create_app(settings: Settings | None = None, bridge: Bridge | None = None) -
             if bridge is None:
                 await b.close()
 
-    app = FastAPI(title="bdzbridge", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="bdzbridge", version="0.1.0", lifespan=lifespan,
+                  docs_url="/docs" if settings.api_docs else None,
+                  redoc_url="/redoc" if settings.api_docs else None,
+                  openapi_url="/openapi.json" if settings.api_docs else None)
     for r in (recorder, guide, reservations, rules, titles, jobs):
         app.include_router(r.router)
 

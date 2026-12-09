@@ -27,13 +27,14 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# server の依存 (server/pyproject.toml と一致させる)
+# server の依存。バージョンは検証済みの組み合わせに固定する (pyproject の下限指定とは別に、
+# アドオンのビルド再現性のためにここで pin する。上げる時は実機テストとセットで)
 RUN pip install --no-cache-dir \
-        "fastapi>=0.115" \
-        "uvicorn[standard]>=0.30" \
-        "httpx>=0.27" \
-        "pydantic>=2.7" \
-        "pydantic-settings>=2.3"
+        "fastapi==0.166.0" \
+        "uvicorn[standard]==0.56.0" \
+        "httpx==0.29.0" \
+        "pydantic==2.14.4" \
+        "pydantic-settings==2.16.4"
 
 WORKDIR /srv/server
 COPY app/server/bdzbridge /srv/server/bdzbridge

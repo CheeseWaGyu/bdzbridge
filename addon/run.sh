@@ -2,21 +2,26 @@
 # shellcheck shell=bash
 # bdzbridge アドオン起動: オプションを BDZBRIDGE_* 環境変数に移してサーバーを exec する。
 # - DB は /data に固定 (アドオン再インストールでも番組表キャッシュと選択済みレコーダーが残る)
-# - api_token が空ならサーバー自身が起動毎にトークンを生成してログに出力する (Settings.ensure_token)。
-#   HA連携まで使うならオプションで固定すること。
+# - api_token: オプションで固定するのが本筋。空なら初回だけ生成して /data/api_token (0600) に
+#   保存し、再起動後も同じ値を使う。値はログに出さない。
 set -e
 
-export BDZBRIDGE_BIND_HOST="0.0.0.0"
+export BDZBRIDGE_BIND_HOST="$(bashio::config 'bind_host')"
 export BDZBRIDGE_BIND_PORT="8000"
 export BDZBRIDGE_DB_PATH="/data/bdzbridge.sqlite3"
 export BDZBRIDGE_STATIC_DIR="/srv/web/dist"
+export BDZBRIDGE_API_DOCS="$(bashio::config 'api_docs')"
 
 API_TOKEN="$(bashio::config 'api_token')"
-if [ -n "${API_TOKEN}" ]; then
-  export BDZBRIDGE_API_TOKEN="${API_TOKEN}"
-else
-  bashio::log.warning "api_token is not set; the server will generate one for this run and print it in the log"
+if [ -z "${API_TOKEN}" ]; then
+  TOKEN_FILE="/data/api_token"
+  if [ ! -f "${TOKEN_FILE}" ]; then
+    ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "${TOKEN_FILE}" )
+    bashio::log.warning "api_token is not set; generated one and stored it in /data/api_token (the value is not printed)"
+  fi
+  API_TOKEN="$(cat "${TOKEN_FILE}")"
 fi
+export BDZBRIDGE_API_TOKEN="${API_TOKEN}"
 
 export BDZBRIDGE_RECORDER_HOST="$(bashio::config 'recorder_host')"
 RECORDER_MAC="$(bashio::config 'recorder_mac')"
@@ -27,6 +32,6 @@ export BDZBRIDGE_EPG_REFRESH_HOURS="$(bashio::config 'epg_refresh_hours')"
 export BDZBRIDGE_DEFAULT_QUALITY="$(bashio::config 'default_quality')"
 export BDZBRIDGE_NOTIFY_FREE_GB="$(bashio::config 'notify_free_gb')"
 
-bashio::log.info "Starting bdzbridge (recorder: ${BDZBRIDGE_RECORDER_HOST:-auto}, db: ${BDZBRIDGE_DB_PATH})"
+bashio::log.info "Starting bdzbridge (recorder: ${BDZBRIDGE_RECORDER_HOST:-auto}, bind: ${BDZBRIDGE_BIND_HOST}:${BDZBRIDGE_BIND_PORT}, db: ${BDZBRIDGE_DB_PATH})"
 cd /srv/server
 exec python3 -m bdzbridge

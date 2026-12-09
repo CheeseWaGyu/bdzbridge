@@ -1,5 +1,5 @@
 name: "RecBridge (bdzbridge)"
-version: "0.1.0"
+version: "0.1.1"
 slug: "bdzbridge"
 description: "番組表・録画予約ブリッジ for Sony BDZ レコーダー (BDZ-EW510 検証済み)"
 url: "https://github.com/CheeseWaGyu/bdzbridge"
@@ -9,6 +9,9 @@ arch:
 init: false
 startup: services
 boot: auto
+# PWAはHAのIngress経由 (HA認証の後ろ) を主経路とする。APIの直接ポートも併用できる。
+ingress: true
+ingress_port: 8000
 # EW510 は同一LANセグメントからのSOAPしか受け付けないため、ホストネットワークで動かす。
 # これにより送信元IPがHAホストのLAN IPになり、SSDP探索・/24スキャン・WoLブロードキャストも届く。
 host_network: true
@@ -18,6 +21,8 @@ options:
   api_token: ""
   recorder_host: "192.168.0.11"
   recorder_mac: ""
+  bind_host: "0.0.0.0"
+  api_docs: false
   epg_refresh_hours: 3.0
   default_quality: "LSR"
   notify_free_gb: 0.0
@@ -26,6 +31,8 @@ schema:
   api_token: password?
   recorder_host: str?
   recorder_mac: str?
+  bind_host: str
+  api_docs: bool
   epg_refresh_hours: float(0.5,24.0)
   default_quality: list(DR|XR|XSR|SR|LSR|LR|ER|EER)
   notify_free_gb: float(0.0,10000.0)

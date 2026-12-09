@@ -29,6 +29,10 @@ async def recorders_discover(request: Request):
 async def recorder_select(request: Request, req: S.RecorderSelect):
     """Use this recorder from now on; the choice is saved and the guide is refreshed in the background."""
     b = bridge_of(request)
+    if b.settings.recorder_host and req.host != b.settings.recorder_host:
+        # A pinned recorder (the HA add-on sets one) must not be repointable through the API:
+        # otherwise a token holder could make the server connect to arbitrary LAN hosts.
+        raise HTTPException(403, "recorder host is pinned by configuration")
     await session.set_recorder(b, req.host)
     asyncio.get_running_loop().create_task(_safe_refresh(b))
     return await recorder_status(request)

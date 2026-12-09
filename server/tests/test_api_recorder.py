@@ -360,3 +360,11 @@ async def test_a_known_disk_is_waited_for_before_it_is_needed(client, monkeypatc
     x.usb_disk = silent
     assert await usb.settled(client.bridge) is None  # not said within the wait, so not to be used
     assert usb.known(client.bridge) is not None      # and not forgotten for it either
+
+
+def test_a_pinned_recorder_host_cannot_be_changed_through_the_api(client):
+    # The fixture pins recorder_host=127.0.0.1 (the HA add-on always pins one): selecting
+    # any other host through the API is refused, so a token holder cannot repoint the
+    # server at an arbitrary LAN host.
+    r = client.put("/api/v1/recorder", json={"host": "192.0.2.99"}, headers=H)
+    assert r.status_code == 403
