@@ -13,7 +13,9 @@ export BDZBRIDGE_STATIC_DIR="/srv/web/dist"
 export BDZBRIDGE_API_DOCS="$(bashio::config 'api_docs')"
 
 API_TOKEN="$(bashio::config 'api_token')"
-if [ -z "${API_TOKEN}" ]; then
+# "change-me" はサーバー側で無効値として弾かれ、生成トークンがログに出てしまう経路なので、
+# 未設定と同じく生成・永続化に寄せる。
+if [ -z "${API_TOKEN}" ] || [ "${API_TOKEN}" = "change-me" ]; then
   TOKEN_FILE="/data/api_token"
   if [ ! -f "${TOKEN_FILE}" ]; then
     ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "${TOKEN_FILE}" )

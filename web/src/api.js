@@ -1,4 +1,6 @@
 // Thin client for the bdzbridge JSON API. Same origin in production; Vite proxies /api in dev.
+// Requests are relative to the document, not the origin: the app is also served under a
+// sub-path (Home Assistant Ingress), where an absolute /api/v1 would escape to the HA root.
 const TOKEN_KEY = 'bdzbridge.token'
 
 export function getToken() {
@@ -17,7 +19,7 @@ export class ApiError extends Error {
 }
 
 export async function api(path, { method = 'GET', body, query } = {}) {
-  const url = new URL('/api/v1' + path, location.origin)
+  const url = new URL('api/v1' + path, document.baseURI)
   if (query) for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v)
   const res = await fetch(url, {
     method,

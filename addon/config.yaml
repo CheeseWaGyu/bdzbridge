@@ -1,5 +1,5 @@
 name: "RecBridge (bdzbridge)"
-version: "0.1.1"
+version: "0.1.2"
 slug: "bdzbridge"
 description: "番組表・録画予約ブリッジ for Sony BDZ レコーダー (BDZ-EW510 検証済み)"
 url: "https://github.com/CheeseWaGyu/bdzbridge"
@@ -9,7 +9,9 @@ arch:
 init: false
 startup: services
 boot: auto
-# PWAはHAのIngress経由 (HA認証の後ろ) を主経路とする。APIの直接ポートも併用できる。
+# PWAはHAのIngress経由 (HA認証の後ろ) でも使える (web側は相対パス対応済み)。
+# ただし Ingress のプロキシはアドオンへ接続するため、bind_host は 0.0.0.0 が必要。
+# 直接ポート (8000) はIngressの認証の対象外なので、使う場合はファイアウォールで絞ること。
 ingress: true
 ingress_port: 8000
 # EW510 は同一LANセグメントからのSOAPしか受け付けないため、ホストネットワークで動かす。
