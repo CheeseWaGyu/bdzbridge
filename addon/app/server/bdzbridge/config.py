@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     recorder_mac: str = ""              # for Wake-on-LAN; default: the recorder's own wired and Wi-Fi MACs, asked of it when it is selected (the ARP table if it does not answer)
     scan_networks: str = ""             # comma-separated CIDRs to scan; default: the primary interface's /24
     api_token: str = ""                 # empty (or the example's placeholder) = generate one at startup and print it
+    read_token: str = ""                # optional read-only token (GET/HEAD only, enforced in api/deps.py);
+                                        # empty (or the placeholder) = no read-only access. Must differ from
+                                        # api_token: equality is a startup error, never silently full power
     db_path: str = "data/bdzbridge.sqlite3"
     epg_refresh_hours: float = 3.0
     epg_refresh_on_start: bool = True
@@ -43,6 +46,12 @@ class Settings(BaseSettings):
             why = f"is still the example's {PLACEHOLDER_TOKEN!r}, which is not accepted" if self.api_token else "not set"
             self.api_token = secrets.token_urlsafe(24)
             print(f"[bdzbridge] BDZBRIDGE_API_TOKEN {why}; generated one for this run: {self.api_token}")
+        if self.read_token == PLACEHOLDER_TOKEN:
+            self.read_token = ""        # the example's placeholder is not a credential, read-only or otherwise
+        if self.read_token and secrets.compare_digest(self.read_token.encode(), self.api_token.encode()):
+            # Fail closed: a "read-only" token equal to the full token would silently be full power for
+            # whoever it was handed to. Refusing to start forces the operator to pick a distinct value.
+            raise ValueError("BDZBRIDGE_READ_TOKEN must differ from BDZBRIDGE_API_TOKEN")
         return self.api_token
 
     def ensure_db_dir(self) -> None:

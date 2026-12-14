@@ -2,7 +2,7 @@
 
 bdzbridge のサーバーが提供する JSON API の一覧です。`bdzbridge/tools/apidoc.py` が OpenAPI 記述から生成します（手で編集しないでください。サーバーを起動すると `/docs` で同じ内容を対話的に試せます）。
 
-すべてのリクエストに `Authorization: Bearer <BDZBRIDGE_API_TOKEN>` が必要です。パスの先頭は `/api/v1` です。
+すべてのリクエストに `Authorization: Bearer <BDZBRIDGE_API_TOKEN>` が必要です。パスの先頭は `/api/v1` です。`BDZBRIDGE_READ_TOKEN` を設定すると、そのトークンでは GET/HEAD のみ許可され、それ以外のメソッドは 403 になります（読み取り専用、サーバー側で強制）。
 
 ## レコーダー
 

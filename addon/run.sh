@@ -4,6 +4,9 @@
 # - DB は /data に固定 (アドオン再インストールでも番組表キャッシュと選択済みレコーダーが残る)
 # - api_token: オプションで固定するのが本筋。空なら初回だけ生成して /data/api_token (0600) に
 #   保存し、再起動後も同じ値を使う。値はログに出さない。
+# - read_token: 読み取り専用トークン (GET/HEADのみ)。扱いは api_token と同じで、生成時は
+#   /data/read_token (0600) に保存する。api_token とは必ず別の値にする (生成時は衝突したら
+#   作り直す。オプションで同じ値を指定した場合はサーバーが起動を拒否する)。
 set -e
 
 export BDZBRIDGE_BIND_HOST="$(bashio::config 'bind_host')"
@@ -24,6 +27,26 @@ if [ -z "${API_TOKEN}" ] || [ "${API_TOKEN}" = "change-me" ]; then
   API_TOKEN="$(cat "${TOKEN_FILE}")"
 fi
 export BDZBRIDGE_API_TOKEN="${API_TOKEN}"
+
+READ_TOKEN="$(bashio::config 'read_token')"
+if [ -z "${READ_TOKEN}" ] || [ "${READ_TOKEN}" = "change-me" ]; then
+  READ_TOKEN_FILE="/data/read_token"
+  # 永続化済みの値が api_token と一致していたら (api_token 側を変更した場合など) 作り直す。
+  # 読み取り専用のつもりの値がフル権限と同一、という状態を残さないため。
+  if [ -f "${READ_TOKEN_FILE}" ] && [ "$(cat "${READ_TOKEN_FILE}")" = "${API_TOKEN}" ]; then
+    rm -f "${READ_TOKEN_FILE}"
+    bashio::log.warning "stored read_token matched api_token; regenerating it"
+  fi
+  if [ ! -f "${READ_TOKEN_FILE}" ]; then
+    while :; do
+      ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "${READ_TOKEN_FILE}" )
+      [ "$(cat "${READ_TOKEN_FILE}")" != "${API_TOKEN}" ] && break
+    done
+    bashio::log.warning "read_token is not set; generated one and stored it in /data/read_token (the value is not printed)"
+  fi
+  READ_TOKEN="$(cat "${READ_TOKEN_FILE}")"
+fi
+export BDZBRIDGE_READ_TOKEN="${READ_TOKEN}"
 
 export BDZBRIDGE_RECORDER_HOST="$(bashio::config 'recorder_host')"
 RECORDER_MAC="$(bashio::config 'recorder_mac')"
