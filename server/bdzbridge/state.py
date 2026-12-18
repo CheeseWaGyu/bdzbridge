@@ -32,6 +32,8 @@ class Bridge:
         self.usb_titles_held: list[XTitle] = []  # those rows, kept across a forgotten list for a read that fails
         self.usb_none_since: float | None = None  # when the slot first answered no disk while one was known
         self.jobs = Jobs()
+        self.firmware_cache: tuple[str, str] | None = None  # (recorder host, firmware); it does not change under us
+        self.status_task: asyncio.Task | None = None  # one /recorder computation at a time; pollers share it
 
     @property
     def configured(self) -> bool:

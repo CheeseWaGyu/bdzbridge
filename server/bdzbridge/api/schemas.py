@@ -110,6 +110,54 @@ class ReservationCreated(BaseModel):
     conflicts: list[Reservation]
 
 
+class ProposalCreate(BaseModel):
+    """A reservation change proposed for the owner's approval. Exactly one of `create` / `update`."""
+    create: ReservationCreate | None = None
+    update: ReservationUpdate | None = None
+    reservation_id: str | None = Field(default=None, description="the reservation to change; required with `update`")
+
+    @model_validator(mode="after")
+    def _one_kind(self):
+        if (self.create is None) == (self.update is None):
+            raise ValueError("give exactly one of create / update")
+        if self.update is not None and not self.reservation_id:
+            raise ValueError("reservation_id is required with update")
+        return self
+
+
+class ProposalConflictReport(BaseModel):
+    ok: bool | None = Field(description="null when the recorder could not be asked (standby); rechecked at approval")
+    conflicts: list[Reservation] = Field(default_factory=list)
+    error: str | None = None
+
+
+class Proposal(BaseModel):
+    id: str
+    kind: Literal["create", "update"]
+    status: Literal["pending", "executed", "rejected", "expired"]
+    payload: dict[str, Any]
+    payload_hash: str
+    conflict_report: ProposalConflictReport | None = None
+    target_snapshot: Reservation | None = None
+    warnings: list[str] = Field(default_factory=list)
+    created_at: datetime
+    expires_at: datetime
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    result: dict[str, Any] | None = None
+
+
+class ApprovalSession(BaseModel):
+    user: str
+    csrf_token: str
+
+
+class ProposalDecision(BaseModel):
+    payload_hash: str = Field(description="the hash of the proposal as shown; approval is refused if it changed")
+    csrf_token: str
+    reason: str | None = None
+
+
 class RecordedTitle(BaseModel):
     id: str
     title: str

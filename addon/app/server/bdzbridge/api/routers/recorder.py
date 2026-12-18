@@ -43,10 +43,27 @@ async def _safe_refresh(b: Bridge) -> None:
     except Exception as e:
         log.warning("EPG refresh after selecting recorder failed: %s", e)
 
+# Each status SOAP gets its own short budget: in standby the recorder can take the client's full
+# 30s to refuse, and three of those in series outlasted HA's REST polling timeout.
+_STATUS_SOAP_TIMEOUT = 6.0
+
+
 @router.get("/recorder", response_model=S.RecorderStatus)
 async def recorder_status(request: Request):
     """The selected recorder: model, power and playback state, HDD space, guide cache summary. `reachable` is false while it is off the network."""
     b = bridge_of(request)
+    if b.status_task is not None and not b.status_task.done():
+        return await asyncio.shield(b.status_task)
+    task = asyncio.ensure_future(_recorder_status(b))
+    b.status_task = task
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if b.status_task is task and task.done():
+            b.status_task = None
+
+
+async def _recorder_status(b: Bridge) -> S.RecorderStatus:
     epg = b.store.summary()
     epg["last_error"] = b.last_error
     if b.recorder is None:
@@ -58,18 +75,27 @@ async def recorder_status(request: Request):
                                 usb=usb_out(usb.known(b), False))
     info = b.recorder.info or await b.recorder.discover()
     fw = power = play = storage = None
+    if b.firmware_cache and b.firmware_cache[0] == b.recorder.host:
+        fw = b.firmware_cache[1]
     try:
         async with b.recorder.lock:
-            st = await b.recorder.xsrs.play_status()
-            fw = await b.recorder.xsrs.firmware_version()
+            st = await asyncio.wait_for(b.recorder.xsrs.play_status(), _STATUS_SOAP_TIMEOUT)
+            if fw is None:
+                fw = await asyncio.wait_for(b.recorder.xsrs.firmware_version(), _STATUS_SOAP_TIMEOUT)
+                b.firmware_cache = (b.recorder.host, fw)
             try:
-                storage = S.Storage(**await usb.internal_storage(b.recorder))
+                storage = S.Storage(**await asyncio.wait_for(usb.internal_storage(b.recorder),
+                                                             _STATUS_SOAP_TIMEOUT))
             except Exception as e:  # not every model has the DLNA record-destination extension
                 log.debug("no capacity info: %s", e)
         power, play = st.get("powerstatus"), st.get("playstatus")
     except Exception as e:
         log.warning("status query failed: %s", e)
-    disk, answered = await usb.read(b)
+    try:
+        disk, answered = await asyncio.wait_for(usb.read(b), _STATUS_SOAP_TIMEOUT)
+    except Exception as e:
+        log.warning("usb status query failed: %s", e)
+        disk, answered = usb.known(b), False
     return S.RecorderStatus(configured=True, host=info.host, friendly_name=info.friendly_name, model=info.model,
                             product=info.product, epg_capable=info.epg_capable, udn=info.udn, firmware=fw, storage=storage,
                             usb=usb_out(disk, answered),

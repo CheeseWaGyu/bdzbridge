@@ -430,6 +430,68 @@ Stop after the item being processed; what is done stays done.
 レスポンス:
 - 200: `Job`
 
+## proposals
+
+### GET /proposals
+
+Proposals, pending first, then newest. Expired pending proposals are marked on read.
+
+レスポンス:
+- 200: `list[Proposal]`
+
+### POST /proposals
+
+Propose a reservation create or update for the owner's approval. Nothing is written to the
+recorder. `force` is ignored: a conflicting proposal can be approved only once it no longer
+conflicts. Proposals expire after 24 hours.
+
+リクエスト本文: `ProposalCreate`
+
+レスポンス:
+- 201: `Proposal`
+
+### GET /proposals/approval-session
+
+The Ingress user and the CSRF token the approval tab must send back with a decision.
+
+レスポンス:
+- 200: `ApprovalSession`
+
+### GET /proposals/{proposal_id}
+
+Proposal Get
+
+パラメータ:
+- `proposal_id` (path): string
+
+レスポンス:
+- 200: `Proposal`
+
+### POST /proposals/{proposal_id}/reject
+
+Proposal Reject
+
+パラメータ:
+- `proposal_id` (path): string
+
+リクエスト本文: `ProposalDecision`
+
+レスポンス:
+- 200: `Proposal`
+
+### POST /proposals/{proposal_id}/approve
+
+Approve and execute. Conflicts are rechecked and an update's target is re-verified against
+the proposal snapshot; on any failure nothing is written and the proposal stays pending.
+
+パラメータ:
+- `proposal_id` (path): string
+
+リクエスト本文: `ProposalDecision`
+
+レスポンス:
+- 200: `Proposal`
+
 ## モデル
 
 ### RecorderCandidate
@@ -786,3 +848,44 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 - `id`: string
 - `summary`: string （省略可、既定 `""`）
 - `details`: list[string] （省略可、既定 `[]`）
+
+### Proposal
+
+- `id`: string
+- `kind`: "create" | "update"
+- `status`: "pending" | "executed" | "rejected" | "expired"
+- `payload`: dict
+- `payload_hash`: string
+- `conflict_report`: ProposalConflictReport | null （省略可）
+- `target_snapshot`: Reservation | null （省略可）
+- `warnings`: list[string] （省略可）
+- `created_at`: datetime
+- `expires_at`: datetime
+- `decided_by`: string | null （省略可）
+- `decided_at`: datetime | null （省略可）
+- `result`: dict | null （省略可）
+
+### ProposalConflictReport
+
+- `ok`: boolean | null — null when the recorder could not be asked (standby); rechecked at approval
+- `conflicts`: list[Reservation] （省略可）
+- `error`: string | null （省略可）
+
+### ProposalCreate
+
+A reservation change proposed for the owner's approval. Exactly one of `create` / `update`.
+
+- `create`: ReservationCreate | null （省略可）
+- `update`: ReservationUpdate | null （省略可）
+- `reservation_id`: string | null （省略可） — the reservation to change; required with `update`
+
+### ApprovalSession
+
+- `user`: string
+- `csrf_token`: string
+
+### ProposalDecision
+
+- `payload_hash`: string — the hash of the proposal as shown; approval is refused if it changed
+- `csrf_token`: string
+- `reason`: string | null （省略可）

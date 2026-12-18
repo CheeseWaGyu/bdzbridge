@@ -18,12 +18,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, query } = {}) {
+async function request(path, { method = 'GET', body, query } = {}, headers) {
   const url = new URL('api/v1' + path, document.baseURI)
   if (query) for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v)
   const res = await fetch(url, {
     method,
-    headers: { Authorization: `Bearer ${getToken()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   })
   if (res.status === 204) return null
@@ -32,6 +32,36 @@ export async function api(path, { method = 'GET', body, query } = {}) {
   try { data = JSON.parse(text) } catch { /* plain text */ }
   if (!res.ok) throw new ApiError(res.status, data)
   return data
+}
+
+export function api(path, opts = {}) {
+  return request(path, opts, { Authorization: `Bearer ${getToken()}` })
+}
+
+// The approval endpoints take no Bearer token: they answer only through the Home Assistant
+// Ingress session, so that holding a token is never enough to approve one's own proposal.
+export function ingressApi(path, opts = {}) {
+  return request(path, opts, {})
+}
+
+// Pending proposals first, soonest to expire at the top; the rest newest first.
+export function sortProposals(list) {
+  const when = (p, k) => new Date(p[k] ?? 0).getTime() || 0
+  return [...list].sort((a, b) => {
+    const pa = a.status === 'pending', pb = b.status === 'pending'
+    if (pa !== pb) return pa ? -1 : 1
+    return pa ? when(a, 'expires_at') - when(b, 'expires_at') : when(b, 'created_at') - when(a, 'created_at')
+  })
+}
+
+// What an error response says, for showing to the reader: a 409 from approving carries its
+// reason, and any conflicting reservations, in `detail`.
+export function apiDetailText(e) {
+  const detail = e?.body?.detail ?? e?.message ?? String(e ?? '')
+  if (typeof detail === 'string') return detail
+  const lines = [detail.message || detail.reason || detail.error || `HTTP ${e?.status ?? ''}`.trim()]
+  for (const c of detail.conflicts ?? []) lines.push(`重複: ${c.title ?? ''}${c.service_name ? '（' + c.service_name + '）' : ''}`)
+  return lines.join('\n')
 }
 
 // Reservation lookup helpers shared by the guide and the search view.

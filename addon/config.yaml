@@ -1,5 +1,5 @@
 name: "RecBridge (bdzbridge)"
-version: "0.1.4"
+version: "0.2.0"
 slug: "bdzbridge"
 description: "番組表・録画予約ブリッジ for Sony BDZ レコーダー (BDZ-EW510 検証済み)"
 url: "https://github.com/CheeseWaGyu/bdzbridge"
@@ -24,6 +24,10 @@ options:
   # 読み取り専用トークン (GET/HEADのみ、サーバー側で強制)。空なら初回起動時に生成して
   # /data/read_token (0600) に保存する。api_token と同じ値にするとサーバーは起動を拒否する。
   read_token: ""
+  # 提案専用トークン (予約の提案作成と状態確認のみ。実行はIngressの承認画面だけ)。
+  # 空なら初回起動時に生成して /data/proposal_token (0600) に保存する。
+  # api_token / read_token と同じ値にするとサーバーは起動を拒否する。
+  proposal_token: ""
   recorder_host: "192.168.0.11"
   recorder_mac: ""
   bind_host: "0.0.0.0"
@@ -35,6 +39,7 @@ options:
 schema:
   api_token: password?
   read_token: password?
+  proposal_token: password?
   recorder_host: str?
   recorder_mac: str?
   bind_host: str

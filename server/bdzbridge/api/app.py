@@ -14,7 +14,7 @@ from ..services import epg as epg_service
 from ..services import session
 from ..state import Bridge
 from ..store import Store
-from .routers import guide, jobs, recorder, reservations, rules, titles
+from .routers import guide, jobs, proposals, recorder, reservations, rules, titles
 
 log = logging.getLogger("bdzbridge")
 
@@ -49,7 +49,7 @@ def create_app(settings: Settings | None = None, bridge: Bridge | None = None) -
                   docs_url="/docs" if settings.api_docs else None,
                   redoc_url="/redoc" if settings.api_docs else None,
                   openapi_url="/openapi.json" if settings.api_docs else None)
-    for r in (recorder, guide, reservations, rules, titles, jobs):
+    for r in (recorder, guide, reservations, rules, titles, jobs, proposals):
         app.include_router(r.router)
 
     static_dir = Path(settings.static_dir) if settings.static_dir else Path(__file__).resolve().parents[3] / "web" / "dist"

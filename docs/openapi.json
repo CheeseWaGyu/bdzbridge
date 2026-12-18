@@ -2133,10 +2133,293 @@
      }
     }
    }
+  },
+  "/api/v1/proposals": {
+   "get": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Proposal List",
+    "description": "Proposals, pending first, then newest. Expired pending proposals are marked on read.",
+    "operationId": "proposal_list_api_v1_proposals_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Proposal"
+         },
+         "type": "array",
+         "title": "Response Proposal List Api V1 Proposals Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
+   "post": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Proposal Create",
+    "description": "Propose a reservation create or update for the owner's approval. Nothing is written to the\nrecorder. `force` is ignored: a conflicting proposal can be approved only once it no longer\nconflicts. Proposals expire after 24 hours.",
+    "operationId": "proposal_create_api_v1_proposals_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProposalCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Proposal"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/proposals/approval-session": {
+   "get": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Approval Session",
+    "description": "The Ingress user and the CSRF token the approval tab must send back with a decision.",
+    "operationId": "approval_session_api_v1_proposals_approval_session_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApprovalSession"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/proposals/{proposal_id}": {
+   "get": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Proposal Get",
+    "operationId": "proposal_get_api_v1_proposals__proposal_id__get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "proposal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Proposal Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Proposal"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/proposals/{proposal_id}/reject": {
+   "post": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Proposal Reject",
+    "operationId": "proposal_reject_api_v1_proposals__proposal_id__reject_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "proposal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Proposal Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProposalDecision"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Proposal"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/proposals/{proposal_id}/approve": {
+   "post": {
+    "tags": [
+     "proposals"
+    ],
+    "summary": "Proposal Approve",
+    "description": "Approve and execute. Conflicts are rechecked and an update's target is re-verified against\nthe proposal snapshot; on any failure nothing is written and the proposal stays pending.",
+    "operationId": "proposal_approve_api_v1_proposals__proposal_id__approve_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "proposal_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Proposal Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProposalDecision"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Proposal"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
   "schemas": {
+   "ApprovalSession": {
+    "properties": {
+     "user": {
+      "type": "string",
+      "title": "User"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token"
+     }
+    },
+    "type": "object",
+    "required": [
+     "user",
+     "csrf_token"
+    ],
+    "title": "ApprovalSession"
+   },
    "AutoLogEntry": {
     "properties": {
      "id": {
@@ -2898,6 +3181,232 @@
      "parental_rating"
     ],
     "title": "Program"
+   },
+   "Proposal": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "create",
+       "update"
+      ],
+      "title": "Kind"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "pending",
+       "executed",
+       "rejected",
+       "expired"
+      ],
+      "title": "Status"
+     },
+     "payload": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Payload"
+     },
+     "payload_hash": {
+      "type": "string",
+      "title": "Payload Hash"
+     },
+     "conflict_report": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ProposalConflictReport"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "target_snapshot": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Reservation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Warnings"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Expires At"
+     },
+     "decided_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decided By"
+     },
+     "decided_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decided At"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "status",
+     "payload",
+     "payload_hash",
+     "created_at",
+     "expires_at"
+    ],
+    "title": "Proposal"
+   },
+   "ProposalConflictReport": {
+    "properties": {
+     "ok": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ok",
+      "description": "null when the recorder could not be asked (standby); rechecked at approval"
+     },
+     "conflicts": {
+      "items": {
+       "$ref": "#/components/schemas/Reservation"
+      },
+      "type": "array",
+      "title": "Conflicts"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "ok"
+    ],
+    "title": "ProposalConflictReport"
+   },
+   "ProposalCreate": {
+    "properties": {
+     "create": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReservationCreate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "update": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReservationUpdate"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "reservation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reservation Id",
+      "description": "the reservation to change; required with `update`"
+     }
+    },
+    "type": "object",
+    "title": "ProposalCreate",
+    "description": "A reservation change proposed for the owner's approval. Exactly one of `create` / `update`."
+   },
+   "ProposalDecision": {
+    "properties": {
+     "payload_hash": {
+      "type": "string",
+      "title": "Payload Hash",
+      "description": "the hash of the proposal as shown; approval is refused if it changed"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "payload_hash",
+     "csrf_token"
+    ],
+    "title": "ProposalDecision"
    },
    "RecordedTitle": {
     "properties": {

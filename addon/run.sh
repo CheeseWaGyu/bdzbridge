@@ -7,6 +7,7 @@
 # - read_token: 読み取り専用トークン (GET/HEADのみ)。扱いは api_token と同じで、生成時は
 #   /data/read_token (0600) に保存する。api_token とは必ず別の値にする (生成時は衝突したら
 #   作り直す。オプションで同じ値を指定した場合はサーバーが起動を拒否する)。
+# - proposal_token: 提案専用。空なら生成して /data/proposal_token (0600) に保存する。
 set -e
 
 export BDZBRIDGE_BIND_HOST="$(bashio::config 'bind_host')"
@@ -47,6 +48,27 @@ if [ -z "${READ_TOKEN}" ] || [ "${READ_TOKEN}" = "change-me" ]; then
   READ_TOKEN="$(cat "${READ_TOKEN_FILE}")"
 fi
 export BDZBRIDGE_READ_TOKEN="${READ_TOKEN}"
+
+# proposal_token: 提案専用 (予約提案の作成と状態確認のみ。実行はIngress承認画面だけ)。
+# read_token と同じく、空なら生成して /data/proposal_token (0600) に保存し、
+# api_token / read_token のどちらとも一致させない。
+PROPOSAL_TOKEN="$(bashio::config 'proposal_token')"
+if [ -z "${PROPOSAL_TOKEN}" ] || [ "${PROPOSAL_TOKEN}" = "change-me" ]; then
+  PROPOSAL_TOKEN_FILE="/data/proposal_token"
+  if [ -f "${PROPOSAL_TOKEN_FILE}" ] && { [ "$(cat "${PROPOSAL_TOKEN_FILE}")" = "${API_TOKEN}" ] || [ "$(cat "${PROPOSAL_TOKEN_FILE}")" = "${READ_TOKEN}" ]; }; then
+    rm -f "${PROPOSAL_TOKEN_FILE}"
+    bashio::log.warning "stored proposal_token matched another token; regenerating it"
+  fi
+  if [ ! -f "${PROPOSAL_TOKEN_FILE}" ]; then
+    while :; do
+      ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "${PROPOSAL_TOKEN_FILE}" )
+      [ "$(cat "${PROPOSAL_TOKEN_FILE}")" != "${API_TOKEN}" ] && [ "$(cat "${PROPOSAL_TOKEN_FILE}")" != "${READ_TOKEN}" ] && break
+    done
+    bashio::log.warning "proposal_token is not set; generated one and stored it in /data/proposal_token (the value is not printed)"
+  fi
+  PROPOSAL_TOKEN="$(cat "${PROPOSAL_TOKEN_FILE}")"
+fi
+export BDZBRIDGE_PROPOSAL_TOKEN="${PROPOSAL_TOKEN}"
 
 export BDZBRIDGE_RECORDER_HOST="$(bashio::config 'recorder_host')"
 RECORDER_MAC="$(bashio::config 'recorder_mac')"

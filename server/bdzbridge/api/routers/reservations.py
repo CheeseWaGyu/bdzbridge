@@ -27,8 +27,12 @@ async def reservations(request: Request):
     """Every reservation on the recorder, with the programme's genres when the guide still has it."""
     b = bridge_of(request)
     rec = b.require_recorder()
-    async with rec.lock:
-        items = await rec.xsrs.list_reservations()
+    try:
+        async with rec.lock:
+            items = await rec.xsrs.list_reservations()
+    except XsrsError as e:
+        # Standby refuses control SOAP (UPnP -301): a clean 502 the client can show, not a 500.
+        raise HTTPException(502, e.explanation)
     return [reservation_out(r, b.store) for r in sorted(items, key=lambda r: r.start)]
 
 def _check_weekday(repeat: str, start: datetime) -> None:
