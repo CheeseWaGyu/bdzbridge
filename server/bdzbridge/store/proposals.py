@@ -71,11 +71,37 @@ class ProposalsMixin:
                 return None
         return self.get_proposal(pid, now)
 
+    def claim_proposal(self, pid: str, now: datetime) -> dict | None:
+        """Atomically reserve a pending proposal for execution, preventing concurrent decisions."""
+        with self._lock, self.db:
+            cur = self.db.execute(
+                "UPDATE proposals SET status='approving' WHERE id=? AND status='pending' AND expires_at > ?",
+                (pid, now.isoformat()))
+            if cur.rowcount == 0:
+                return None
+        return self.get_proposal(pid, now)
+
+    def release_proposal(self, pid: str) -> None:
+        """Return a failed approval attempt to pending so it can be retried."""
+        with self._lock, self.db:
+            self.db.execute("UPDATE proposals SET status='pending' WHERE id=? AND status='approving'", (pid,))
+
+    def finish_proposal(self, pid: str, decided_by: str, now: datetime, result: dict) -> dict | None:
+        """Commit a successful execution after its atomic claim."""
+        with self._lock, self.db:
+            cur = self.db.execute(
+                "UPDATE proposals SET status='executed', decided_by=?, decided_at=?, result=?"
+                " WHERE id=? AND status='approving'",
+                (decided_by, now.isoformat(), json.dumps(result, ensure_ascii=False), pid))
+            if cur.rowcount == 0:
+                return None
+        return self.get_proposal(pid, now)
+
     def note_proposal_attempt(self, pid: str, conflict_report: dict | None, result: dict) -> None:
-        """Record why an approval attempt did not execute, keeping the proposal pending."""
+        """Record why an approval attempt did not execute, keeping its claim until released."""
         with self._lock, self.db:
             self.db.execute(
                 "UPDATE proposals SET conflict_report=COALESCE(?, conflict_report), result=?"
-                " WHERE id=? AND status='pending'",
+                " WHERE id=? AND status='approving'",
                 (json.dumps(conflict_report, ensure_ascii=False) if conflict_report is not None else None,
                  json.dumps(result, ensure_ascii=False), pid))

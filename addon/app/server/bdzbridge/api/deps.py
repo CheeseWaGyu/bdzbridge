@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import secrets
 
 from fastapi import Depends, HTTPException, Request
@@ -60,13 +61,16 @@ async def auth(request: Request, creds: HTTPAuthorizationCredentials | None = De
 
 
 def ingress_user(request: Request) -> str | None:
-    """The HA user behind a Home Assistant Ingress request, or None when this is not one.
-
-    HA's Ingress proxy sets X-Ingress-Path and X-Remote-User-* on requests it forwards after HA
-    authentication. A direct request to the add-on port has no such headers — unless the caller
-    forges them, which is why approval additionally requires that no bearer token is presented
-    and why the direct port must stay firewalled to trusted sources (see addon/README).
-    """
+    """The HA user behind a request from a configured HA Ingress proxy."""
+    client = request.client
+    if client is None:
+        return None
+    try:
+        source_ip = ipaddress.ip_address(client.host)
+    except ValueError:
+        return None
+    if source_ip not in bridge_of(request).settings.trusted_ingress_ips:
+        return None
     if not request.headers.get("x-ingress-path"):
         return None
     return (request.headers.get("x-remote-user-display-name")
@@ -74,10 +78,10 @@ def ingress_user(request: Request) -> str | None:
             or request.headers.get("x-remote-user-id"))
 
 
-async def ingress_auth(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+async def ingress_auth(request: Request) -> str:
     """Approval surface: HA Ingress session only. Any bearer token — even the full api_token — is
     refused, so a token holder (including the proposer) can never approve their own proposal."""
-    if creds is not None and token_role(request, creds) is not None:
+    if "authorization" in request.headers:
         raise HTTPException(403, "approval requires a Home Assistant Ingress session, not a token")
     user = ingress_user(request)
     if user is None:

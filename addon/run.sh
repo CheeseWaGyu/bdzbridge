@@ -11,6 +11,7 @@
 set -e
 
 export BDZBRIDGE_BIND_HOST="$(bashio::config 'bind_host')"
+export BDZBRIDGE_INGRESS_PROXY_IPS="$(bashio::config 'ingress_proxy_ips')"
 export BDZBRIDGE_BIND_PORT="8000"
 export BDZBRIDGE_DB_PATH="/data/bdzbridge.sqlite3"
 export BDZBRIDGE_STATIC_DIR="/srv/web/dist"

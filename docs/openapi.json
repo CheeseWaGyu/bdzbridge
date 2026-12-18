@@ -2229,12 +2229,7 @@
        }
       }
      }
-    },
-    "security": [
-     {
-      "HTTPBearer": []
-     }
-    ]
+    }
    }
   },
   "/api/v1/proposals/{proposal_id}": {
@@ -2291,11 +2286,6 @@
     ],
     "summary": "Proposal Reject",
     "operationId": "proposal_reject_api_v1_proposals__proposal_id__reject_post",
-    "security": [
-     {
-      "HTTPBearer": []
-     }
-    ],
     "parameters": [
      {
       "name": "proposal_id",
@@ -2349,11 +2339,6 @@
     "summary": "Proposal Approve",
     "description": "Approve and execute. Conflicts are rechecked and an update's target is re-verified against\nthe proposal snapshot; on any failure nothing is written and the proposal stays pending.",
     "operationId": "proposal_approve_api_v1_proposals__proposal_id__approve_post",
-    "security": [
-     {
-      "HTTPBearer": []
-     }
-    ],
     "parameters": [
      {
       "name": "proposal_id",
@@ -3200,6 +3185,7 @@
       "type": "string",
       "enum": [
        "pending",
+       "approving",
        "executed",
        "rejected",
        "expired"

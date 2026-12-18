@@ -31,6 +31,8 @@ options:
   recorder_host: "192.168.0.11"
   recorder_mac: ""
   bind_host: "0.0.0.0"
+  # Ingress proxy source IPs; direct requests with forged Ingress headers are rejected.
+  ingress_proxy_ips: "172.30.32.1,172.30.32.2"
   api_docs: false
   epg_refresh_hours: 3.0
   default_quality: "LSR"
@@ -43,6 +45,7 @@ schema:
   recorder_host: str?
   recorder_mac: str?
   bind_host: str
+  ingress_proxy_ips: str?
   api_docs: bool
   epg_refresh_hours: float(0.5,24.0)
   default_quality: list(DR|XR|XSR|SR|LSR|LR|ER|EER)

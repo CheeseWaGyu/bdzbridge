@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from pathlib import Path
 
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     static_dir: str = ""                # built web app to serve at "/"; default: ../web/dist next to this package if present
     bind_host: str = "127.0.0.1"
     bind_port: int = 8000
+    ingress_proxy_ips: str = "172.30.32.1,172.30.32.2"
     # notifications for auto-reservation: e-mail over SMTP and/or a JSON webhook (both optional)
     smtp_host: str = ""
     smtp_port: int = 587                # 465 = implicit TLS, otherwise STARTTLS when smtp_starttls is on
@@ -44,7 +46,16 @@ class Settings(BaseSettings):
     notify_webhook: str = ""            # POST {"subject", "body", "title", "message"} as JSON (ntfy, chat hooks, ...)
     notify_free_gb: float = 50.0        # warn once when the HDD's free space drops below this (0 = never)
 
+    @property
+    def trusted_ingress_ips(self) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+        try:
+            return frozenset(ipaddress.ip_address(value.strip())
+                             for value in self.ingress_proxy_ips.split(",") if value.strip())
+        except ValueError as exc:
+            raise ValueError("BDZBRIDGE_INGRESS_PROXY_IPS must be a comma-separated list of IP addresses") from exc
+
     def ensure_token(self) -> str:
+        _ = self.trusted_ingress_ips
         if self.api_token in ("", PLACEHOLDER_TOKEN):
             why = f"is still the example's {PLACEHOLDER_TOKEN!r}, which is not accepted" if self.api_token else "not set"
             self.api_token = secrets.token_urlsafe(24)

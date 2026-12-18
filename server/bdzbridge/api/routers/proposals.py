@@ -251,10 +251,16 @@ async def proposal_approve(request: Request, proposal_id: str, req: S.ProposalDe
     the proposal snapshot; on any failure nothing is written and the proposal stays pending."""
     check_csrf(request, user, req.csrf_token)
     b = bridge_of(request)
-    row = _decidable(b, proposal_id, req)
-    result = await (_execute_create(b, row) if row["kind"] == "create" else _execute_update(b, row))
-    decided = b.store.decide_proposal(proposal_id, "executed", user, b.clock(), result)
+    _decidable(b, proposal_id, req)
+    row = b.store.claim_proposal(proposal_id, b.clock())
+    if row is None:
+        raise HTTPException(409, "proposal is no longer pending or has expired")
+    try:
+        result = await (_execute_create(b, row) if row["kind"] == "create" else _execute_update(b, row))
+    except Exception:
+        b.store.release_proposal(proposal_id)
+        raise
+    decided = b.store.finish_proposal(proposal_id, user, b.clock(), result)
     if decided is None:
-        # Executed but another decision landed first: surface it rather than hide the write.
-        raise HTTPException(409, "proposal was decided concurrently; the reservation change was executed")
+        raise HTTPException(409, "proposal execution completed but its decision could not be recorded")
     return _proposal_out(decided)

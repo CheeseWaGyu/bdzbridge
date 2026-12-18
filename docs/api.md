@@ -853,7 +853,7 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 
 - `id`: string
 - `kind`: "create" | "update"
-- `status`: "pending" | "executed" | "rejected" | "expired"
+- `status`: "pending" | "approving" | "executed" | "rejected" | "expired"
 - `payload`: dict
 - `payload_hash`: string
 - `conflict_report`: ProposalConflictReport | null （省略可）

@@ -40,7 +40,7 @@ def prop_client(tmp_path, monkeypatch):
     bridge = Bridge(settings, FakeRecorder(), store)
     bridge.clock = lambda: datetime(2026, 9, 14, 4, 30, tzinfo=JST)
     bridge.recorder.xsrs.usb = usb_disk()
-    with TestClient(create_app(settings, bridge)) as c:
+    with TestClient(create_app(settings, bridge), client=("172.30.32.1", 12345)) as c:
         c.bridge = bridge
         yield c
 
@@ -193,6 +193,36 @@ def test_proposal_token_must_differ():
         Settings(api_token="a", proposal_token="a").ensure_token()
     with pytest.raises(ValueError):
         Settings(api_token="a", read_token="b", proposal_token="b").ensure_token()
+
+
+def test_forged_ingress_headers_from_untrusted_source_are_rejected(prop_client):
+    p = propose(prop_client)
+    with TestClient(create_app(prop_client.bridge.settings, prop_client.bridge),
+                    client=("192.168.1.99", 12345)) as direct:
+        assert direct.get("/api/v1/proposals/approval-session", headers=INGRESS).status_code == 403
+        assert approve(direct, p, csrf=session(prop_client)["csrf_token"]).status_code == 403
+
+
+def test_approval_rejects_unrecognized_authorization_header(prop_client):
+    p = propose(prop_client)
+    headers = {**INGRESS, "Authorization": "Bearer not-a-configured-token"}
+    assert prop_client.get("/api/v1/proposals/approval-session", headers=headers).status_code == 403
+    assert approve(prop_client, p, headers=headers).status_code == 403
+
+
+def test_proposal_claim_blocks_competing_decisions_and_can_be_released(prop_client):
+    store = prop_client.bridge.store
+    now = prop_client.bridge.clock()
+    proposal = store.create_proposal("create", {}, "hash", None, None, [], now)
+
+    claimed = store.claim_proposal(proposal["id"], now)
+    assert claimed["status"] == "approving"
+    assert store.claim_proposal(proposal["id"], now) is None
+    assert store.decide_proposal(proposal["id"], "rejected", "owner", now) is None
+
+    store.release_proposal(proposal["id"])
+    assert store.get_proposal(proposal["id"], now)["status"] == "pending"
+    assert store.claim_proposal(proposal["id"], now)["status"] == "approving"
 
 
 def test_reservations_list_standby_is_clean_502(prop_client):

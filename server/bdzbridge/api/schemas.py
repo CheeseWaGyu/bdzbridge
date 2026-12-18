@@ -134,7 +134,7 @@ class ProposalConflictReport(BaseModel):
 class Proposal(BaseModel):
     id: str
     kind: Literal["create", "update"]
-    status: Literal["pending", "executed", "rejected", "expired"]
+    status: Literal["pending", "approving", "executed", "rejected", "expired"]
     payload: dict[str, Any]
     payload_hash: str
     conflict_report: ProposalConflictReport | None = None
