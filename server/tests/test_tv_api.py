@@ -69,6 +69,7 @@ class FakeTV:
         self.deregistered = False
         self.schedule_versions = {"1.1", "1.0"}
         self.content_versions = {"1.5", "1.2", "1.0"}
+        self.unsupported_code = 12   # KJ-49X8500C answers 14 to getContentList 1.5
         self.storage_supported = True
         self.storage_versions = {"1.1", "1.0"}
         self.schedule_rows = [dict(SCHEDULE_ROW)]
@@ -151,7 +152,7 @@ class FakeTV:
             return httpx.Response(403, json={"error": [403, "Forbidden"], "id": 1})
         if method == "getStorageList":
             if not self.storage_supported or version not in self.storage_versions:
-                return self._error(12, "No such method")
+                return self._error(self.unsupported_code, "No such method")
             return httpx.Response(200, json={"result": [[{
                 "mounted": "mounted", "freeCapacityMB": 500_000, "wholeCapacityMB": 2_000_000}]], "id": 1})
         if method == "getScheduleList":
@@ -159,14 +160,14 @@ class FakeTV:
                 self.schedule_list_failures -= 1
                 raise httpx.ConnectError("answer lost", request=request)
             if version not in self.schedule_versions:
-                return self._error(12, "No such method")
+                return self._error(self.unsupported_code, "No such method")
             rows = self.schedule_rows
             if version == "1.0":
                 rows = [{k: v for k, v in r.items() if k != "eventId"} for r in rows]
             return httpx.Response(200, json={"result": [rows], "id": 1})
         if method == "getContentList":
             if version not in self.content_versions:
-                return self._error(12, "No such method")
+                return self._error(self.unsupported_code, "No such method")
             start, count = params[0]["stIdx"], params[0]["cnt"]
             source = params[0].get("source") or params[0].get("uri") or ""
             rows = self.station_rows if source.startswith("tv:") else self.content_rows
@@ -175,7 +176,7 @@ class FakeTV:
             return httpx.Response(200, json={"result": [self.conflict_rows], "id": 1})
         if method == "addSchedule":
             if version not in self.add_versions:
-                return self._error(12, "No such method")
+                return self._error(self.unsupported_code, "No such method")
             body = params[0]
             if "id" in body:      # 1.2 repeat change of a held row
                 row = next((r for r in self.schedule_rows if r["id"] == body["id"]), None)
@@ -207,7 +208,7 @@ class FakeTV:
         if method == "deleteSchedule":
             body = params[0][0] if isinstance(params[0], list) else params[0]
             if version != "1.0":
-                return self._error(12, "No such method")
+                return self._error(self.unsupported_code, "No such method")
             if not any(r["id"] == body["id"] for r in self.schedule_rows):
                 return self._error(41200, "No such schedule")
             self.schedule_rows = [r for r in self.schedule_rows if r["id"] != body["id"]]
@@ -215,7 +216,7 @@ class FakeTV:
                 self.delete_transport_failures -= 1
                 raise httpx.ConnectError("answer lost", request=request)
             return httpx.Response(200, json={"result": [[]], "id": 1})
-        return self._error(12, "No such method")
+        return self._error(self.unsupported_code, "No such method")
 
 
 class Harness:
@@ -525,6 +526,43 @@ def test_content_list_falls_back_and_size_may_be_missing(harness, tv):
     asked = [q["params"][0] for q in tv.requests if q["method"] == "getContentList"]
     assert "uri" in asked[0] and "source" in asked[1] and "source" in asked[2]
 
+
+
+def test_content_list_error14_falls_back_like_the_kj(harness, tv):
+    # KJ-49X8500C measured 2026-12-21: getContentList 1.5 -> error 14 (unsupported
+    # version), 1.2 -> rows. Falling back only on 12 left its recordings unreadable.
+    tv.unsupported_code = 14
+    tv.content_versions = {"1.2", "1.0"}
+    harness.register()
+    body = harness.client.get("/api/v1/tv/recordings", headers=READ).json()
+    assert body["api_version"] == "1.2" and body["count"] == 1
+    versions = [q["version"] for q in tv.requests if q["method"] == "getContentList"]
+    assert versions == ["1.5", "1.2"]
+
+
+def test_content_list_all_versions_unsupported_is_a_clean_error(harness, tv):
+    tv.unsupported_code = 14
+    tv.content_versions = set()
+    harness.register()
+    r = harness.client.get("/api/v1/tv/recordings", headers=READ)
+    assert r.status_code == 502 and "getContentList" in r.json()["detail"]
+    versions = [q["version"] for q in tv.requests if q["method"] == "getContentList"]
+    assert versions == ["1.5", "1.2", "1.0"]
+
+
+def test_real_tv_errors_do_not_fall_through_versions(harness, tv):
+    # error 7 (illegal state) is a real failure, not a missing version: it must
+    # surface at once, never be masked by trying older versions into an empty list
+    tv.unsupported_code = 7
+    tv.content_versions = set()
+    tv.schedule_versions = set()
+    harness.register()
+    for path, method in (("/api/v1/tv/recordings", "getContentList"),
+                         ("/api/v1/tv/reservations", "getScheduleList")):
+        r = harness.client.get(path, headers=READ)
+        assert r.status_code == 502 and "7" in r.json()["detail"], (path, r.text)
+        asked = [q["version"] for q in tv.requests if q["method"] == method]
+        assert len(asked) == 1, (path, asked)
 
 def test_recordings_are_paged(harness, tv):
     tv.content_rows = [dict(CONTENT_ROW_15, uri=f"usb:recStorage?contentId={i}") for i in range(51)]

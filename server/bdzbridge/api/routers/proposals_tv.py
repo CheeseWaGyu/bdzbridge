@@ -344,7 +344,7 @@ async def execute_tv_create(request: Request, b: Bridge, row: dict) -> dict:
             try:
                 await client.add_schedule(body, version)
             except TVRpcError as e:
-                if e.code == 12 and version == "1.1":
+                if e.code in (12, 14) and version == "1.1":
                     # an older set without the programme-following version: by
                     # its times in 1.0, as upstream sends such a television
                     body, _ = creating_body(uri, payload["title"], start, payload["duration_sec"],

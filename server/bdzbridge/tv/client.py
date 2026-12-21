@@ -6,9 +6,11 @@ TVSchedule.swift, TVRecordings.swift), whose readings of a real set this ports:
 
 - Every answer is HTTP 200, method errors included (``{"error": [code, message]}``),
   except 401 from actRegister (the PIN is wanted) and 403 for a request whose
-  cookie the television no longer takes. Error 12 means the method version asked
-  for is one this television does not have -- that is what the version fallbacks
-  key on, and only that.
+  cookie the television no longer takes. Errors 12 (no such method) and 14
+  (unsupported version -- the KJ-49X8500C measured here answers getContentList
+  1.5 with 14, not 12) mean the method version asked for is one this television
+  does not have -- that is what the version fallbacks key on, and only that.
+  Other codes (7 illegal state, auth, transport) are real failures and surface.
 - Registration: actRegister with no PIN answers 401 and the television puts a
   4-digit PIN on its screen (only while it is on and showing something; in standby
   it turns the request down with error 40005). The same request with the PIN as
@@ -46,6 +48,7 @@ from . import models as M
 RECORDINGS_SOURCE = "usb:recStorage"
 RECORDINGS_PAGE = 50
 RECORDING_PAGES = 100          # 5,000 recordings: a list that never ends is not read for ever
+VERSION_UNSUPPORTED_CODES = (12, 14)   # no such method / unsupported version: try the next version
 SCHEDULE_ROWS = 130            # the most a television is said to hold; one request, never a second
 BYTES_PER_MB = 1_048_576       # the television's MB, as measured upstream
 
@@ -92,7 +95,7 @@ class TVRpcError(TVError):
             text = "テレビの電源が入っていないため、操作できませんでした"
         elif code == 41020:
             text = "録画用の USB HDD が見つかりません"
-        elif code == 12:
+        elif code in VERSION_UNSUPPORTED_CODES:
             text = f"このテレビは {method} {version} に対応していません"
         else:
             text = f"テレビがエラーを返しました ({code}: {method})"
@@ -701,10 +704,10 @@ class ScalarTVClient:
     # -- what needs a registration --
 
     async def storage(self) -> M.TVStorage:
-        """The USB recording disk: getStorageList 1.1, then 1.0 on error 12 with
+        """The USB recording disk: getStorageList 1.1, then 1.0 on error 12/14 with
         the same parameters. The KJ-49X8500C measured here answers 1.1 with
         error 12 while its system service speaks 1.0 and 1.1, so 1.0 is asked
-        before giving up; error 12 from both (an older set with no way to say
+        before giving up; error 12/14 from both (an older set with no way to say
         its disk) is supported=False, not an error. Which version answered is
         cached in ``speaks``."""
         known = self.speaks.get("getStorageList")
@@ -714,7 +717,7 @@ class ScalarTVClient:
                 result = await self.authenticated("system", "getStorageList", version,
                                                   [{"uri": RECORDINGS_SOURCE}])
             except TVRpcError as e:
-                if e.code == 12:
+                if e.code in VERSION_UNSUPPORTED_CODES:
                     if version != versions[-1]:
                         continue
                     return M.TVStorage(supported=False)
@@ -732,7 +735,7 @@ class ScalarTVClient:
         raise TVUnreadable("getStorageList")   # unreachable: the loop returns or raises
 
     async def reservations(self) -> M.TVReservationList:
-        """getScheduleList 1.1, falling back to 1.0 on error 12 (older sets; their
+        """getScheduleList 1.1, falling back to 1.0 on error 12/14 (older sets; their
         rows carry no eventId). Which version answered is cached in ``speaks``."""
         known = self.speaks.get("getScheduleList")
         versions = [known] if known else ["1.1", "1.0"]
@@ -740,7 +743,7 @@ class ScalarTVClient:
             try:
                 rows = await self._schedule_rows(version)
             except TVRpcError as e:
-                if e.code == 12 and version != versions[-1]:
+                if e.code in VERSION_UNSUPPORTED_CODES and version != versions[-1]:
                     continue
                 raise
             self.speaks["getScheduleList"] = version
@@ -835,7 +838,7 @@ class ScalarTVClient:
 
     async def recordings(self) -> M.TVRecordingList:
         """getContentList on the recording disk: 1.5 by ``uri``, then 1.2 and 1.0 by
-        ``source``, falling back on error 12. Paged 50 at a time; any failure on any
+        ``source``, falling back on errors 12/14. Paged 50 at a time; any failure on any
         page throws rather than handing back a list cut short."""
         known = self.speaks.get("getContentList")
         versions = [known] if known else ["1.5", "1.2", "1.0"]
@@ -843,7 +846,7 @@ class ScalarTVClient:
             try:
                 items = await self._recording_rows(version)
             except TVRpcError as e:
-                if e.code == 12 and version != versions[-1]:
+                if e.code in VERSION_UNSUPPORTED_CODES and version != versions[-1]:
                     continue
                 raise
             self.speaks["getContentList"] = version

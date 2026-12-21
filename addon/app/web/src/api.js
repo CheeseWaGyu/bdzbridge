@@ -199,6 +199,32 @@ export function deviceListErrorText(device, kind, e) {
   return `${deviceHeading(device, kind)}一覧を取得できませんでした: ${apiDetailText(e)}`
 }
 
+// Whether a guide programme can be reserved on the KJ television: terrestrial
+// only (its station list and reservation uri are tv:isdbt), unlike the BDZ.
+export function canRecordOnKj(program) {
+  return program?.broadcasting === 'td'
+}
+
+// The tv_create proposal body for a guide programme. A KJ reservation from the
+// guide is a proposal, never a direct write: it enters the television only when
+// approved in the 承認 tab, so the ownership ledger stays truthful. Quality is
+// DR, the only mode the television records in.
+export function tvCreateProposalBody(program, repeat) {
+  return {
+    tv_create: {
+      service_id: program.service_id,
+      event_id: program.event_id ?? null,
+      start: program.start,
+      duration_sec: program.duration_sec,
+      title: program.title ?? null,
+      repeat: repeat ?? 'none',
+      quality: 'DR',
+    },
+  }
+}
+
+export const KJ_PROPOSAL_NOTE = 'KJへの予約は提案として作成され、承認タブで承認すると入ります'
+
 // The KJ television spells a repeat as the recorder's codes do, except 番組名
 // (`title`, the recorder's S001); the shared enum names are accepted too, as a
 // proposal payload carries those. An unknown code is shown as the television sent it.

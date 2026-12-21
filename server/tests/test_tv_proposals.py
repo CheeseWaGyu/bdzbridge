@@ -160,6 +160,16 @@ def test_tv_create_falls_back_to_by_times_without_1_1(harness, tv):
     assert harness.bridge.store.muse_tv_ledger_entries() == []
 
 
+def test_guide_full_token_can_propose_tv_create_but_read_token_cannot(harness, tv):
+    # the PWA guide holds the full token; choosing KJテレビ there creates a
+    # tv_create proposal (approval still separate), writing nothing to the TV
+    r = harness.client.post("/api/v1/proposals", headers=FULL, json=TV_CREATE)
+    assert r.status_code == 201 and r.json()["kind"] == "tv_create", r.text
+    assert r.json()["status"] == "pending"
+    assert not harness.requests("addSchedule")
+    assert harness.client.post("/api/v1/proposals", headers=READ,
+                               json=TV_CREATE).status_code in (401, 403)
+
 def test_tv_create_refusals(harness):
     c = harness.client
     base = TV_CREATE["tv_create"]

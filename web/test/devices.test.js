@@ -4,7 +4,7 @@ import {
   ApiError, defaultDevice, deviceHeading, deviceListErrorText, emptyListText,
   MUSE_CREATED_LABEL, sortTvRecordings, sortTvReservations, tvOverlapLabel,
   tvQualityLabel, tvReadVia, tvRecordingFacts, tvRecordingStatusLabel,
-  tvRepeatLabel, tvReservationFacts, tvStorageText,
+  tvRepeatLabel, tvReservationFacts, tvStorageText, canRecordOnKj, KJ_PROPOSAL_NOTE, tvCreateProposalBody,
 } from '../src/api.js'
 
 test('a list heading names its machine, BDZ or KJ television', () => {
@@ -119,4 +119,20 @@ test('the KJ storage summary names the disk, or why there is no figure', () => {
   assert.equal(tvStorageText({ supported: true, mounted: true, free_mb: 4200, total_mb: null }),
     'KJテレビ（49X8500C）の録画用USB HDD: 残り 4.2 GB')
   assert.match(tvStorageText({ supported: true, mounted: true, free_bytes: null, free_mb: null }), /分かりませんでした/)
+})
+
+test('the guide offers the KJ television only for terrestrial programmes', () => {
+  assert.equal(canRecordOnKj({ broadcasting: 'td' }), true)
+  assert.equal(canRecordOnKj({ broadcasting: 'bs' }), false)
+  assert.equal(canRecordOnKj(null), false)
+})
+
+test('a KJ guide reservation is a tv_create proposal in DR, never a direct write', () => {
+  const program = { broadcasting: 'td', service_id: 1024, event_id: 14792,
+    start: '2026-12-22T21:00:00+09:00', duration_sec: 3600, title: '番組' }
+  assert.deepEqual(tvCreateProposalBody(program, 'mon'), { tv_create: {
+    service_id: 1024, event_id: 14792, start: program.start, duration_sec: 3600,
+    title: '番組', repeat: 'mon', quality: 'DR' } })
+  assert.equal(tvCreateProposalBody(program).tv_create.repeat, 'none')
+  assert.match(KJ_PROPOSAL_NOTE, /承認タブで承認/)
 })
