@@ -7,7 +7,9 @@ proposal's payload hash, and any bearer token presented there is refused. By the
 through an approved create, as recorded in the store's ledger; all others are view-only to Muse.
 Ownership is checked when the proposal is created and again when it is approved, so a pending
 proposal made before that rule (or against a since-renumbered id) cannot execute against
-someone else's reservation.
+someone else's reservation. The same machinery and rule cover the television
+(tv_create/tv_update/tv_delete, in ``proposals_tv.py`` with its own ledger);
+recordings on either device are view-only.
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from ...state import Bridge
 from .. import schemas as S
 from ..deps import bearer, bridge_of, check_csrf, csrf_token_for, ingress_auth, ingress_user, token_role
 from ..serializers import reservation_out
+from . import proposals_tv
 from .reservations import _check_weekday, _elements, _why_not_changing
 
 router = APIRouter(prefix="/api/v1", tags=["proposals"])
@@ -87,11 +90,18 @@ def _owned_entry(b: Bridge, items: list, reservation_id: str) -> dict | None:
 
 @router.post("/proposals", response_model=S.Proposal, status_code=201, dependencies=[Depends(_proposer)])
 async def proposal_create(request: Request, req: S.ProposalCreate):
-    """Propose a reservation create, update or delete for the owner's approval. Nothing is written
-    to the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).
-    `force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.
-    Proposals expire after 24 hours."""
+    """Propose a reservation create, update or delete for the owner's approval, on the recorder
+    (`create`/`update`/`delete`) or the television (`tv_create`/`tv_update`/`tv_delete`).
+    Nothing is written to either device. Update/delete target only a reservation Muse itself
+    inserted (403 otherwise). `force` is ignored: a conflicting proposal can be approved only
+    once it no longer conflicts. Proposals expire after 24 hours."""
     b = bridge_of(request)
+    if req.tv_create is not None:
+        return _proposal_out(await proposals_tv.propose_tv_create(request, b, req.tv_create, _payload_hash))
+    if req.tv_update is not None or req.tv_delete is not None:
+        kind = "tv_update" if req.tv_update is not None else "tv_delete"
+        return _proposal_out(await proposals_tv.propose_tv_change(
+            request, b, kind, req.tv_update or req.tv_delete, _payload_hash))
     rec = b.require_recorder()
     warnings: list[str] = []
     if req.create is not None:
@@ -325,6 +335,10 @@ async def proposal_approve(request: Request, proposal_id: str, req: S.ProposalDe
             result = await _execute_update(b, row)
         elif row["kind"] == "delete":
             result = await _execute_delete(b, row)
+        elif row["kind"] == "tv_create":
+            result = await proposals_tv.execute_tv_create(request, b, row)
+        elif row["kind"] in ("tv_update", "tv_delete"):
+            result = await proposals_tv.execute_tv_change(request, b, row)
         else:
             b.store.note_proposal_attempt(row["id"], None,
                                           {"error": f"unknown proposal kind {row['kind']!r}"})

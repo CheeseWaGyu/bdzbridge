@@ -187,10 +187,13 @@ async def _trial(client: ScalarTVClient, label: str, service: str, method: str, 
 
 async def _trials(client: ScalarTVClient) -> list[M.TVTrial]:
     """The reads this module makes, each in every version it may send it in, first
-    page only. (Upstream also tries station lists and a conflict question; those
-    serve reservation creation, which Phase B does not do, so they are left out.)"""
+    page only. (Upstream also tries station lists and a conflict question; the
+    conflict question's rows are reservations, so it stays out of a report that
+    must carry no titles.)"""
     plan = [
         ("getStorageList 1.1", "system", "getStorageList", "1.1", {"uri": RECORDINGS_SOURCE},
+         lambda r: isinstance(r.get("mounted"), str)),
+        ("getStorageList 1.0", "system", "getStorageList", "1.0", {"uri": RECORDINGS_SOURCE},
          lambda r: isinstance(r.get("mounted"), str)),
         ("getScheduleList 1.1", "recording", "getScheduleList", "1.1",
          {"stIdx": 0, "cnt": SCHEDULE_ROWS},

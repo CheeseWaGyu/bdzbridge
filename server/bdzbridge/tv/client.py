@@ -312,6 +312,93 @@ def reservation_row(fields: Any, *, listed_by_times: bool) -> M.TVReservation | 
         event_id=_str(fields.get("eventId")), listed_by_times=listed_by_times)
 
 
+# --- reservation writes: bodies in the television's spellings ------------------
+#
+# Ported from upstream TVReservation.swift / TVSchedule.swift. A create is
+# addSchedule 1.1 with the programme id (the version that follows a programme;
+# 1.2 is only ever sent with a row's id to change its repeat in place, never to
+# create), or 1.0 by its times when there is no programme id to follow. No
+# quality is ever sent: upstream never sent one in any version, a television
+# took the reservation and listed it in DR, and the KJ set measured here lists
+# DR likewise -- so a quality other than DR is refused at proposal time rather
+# than silently dropped (see api/routers/proposals_tv.py).
+
+#: The proposal API's Repeat names in the television's spelling: `title` for
+#: the recorder's S001, the rest as the recorder spells them.
+TV_REPEAT = {"none": "1", "title": "title", "daily": "d",
+             "mon": "w1", "tue": "w2", "wed": "w3", "thu": "w4", "fri": "w5",
+             "sat": "w6", "sun": "w7", "mon-fri": "w15", "mon-sat": "w16"}
+REPEAT_BY_TV_CODE = {v: k for k, v in TV_REPEAT.items()}
+
+
+def tv_repeat_type(repeat: str, start: datetime) -> str | None:
+    """The television's spelling of a repeat for a programme starting at
+    ``start``, or None for one a television is not sent (upstream
+    ``TVReservationBody.repeatType``): a weekly code that is not the start's
+    own weekday (error 7 was seen for that), Monday-to-Friday/-Saturday for a
+    start outside those days, and any weekday-bearing repeat for a start
+    before 04:00 JST, where the guide's day and the calendar's disagree."""
+    code = TV_REPEAT.get(repeat)
+    if code is None or code in ("1", "d", "title"):
+        return code
+    local = start.astimezone(JST)
+    if local.hour < 4:
+        return None
+    day = local.weekday() + 1          # Monday 1 .. Sunday 7, as the weekly codes count
+    if code == f"w{day}":
+        return code
+    if code == "w15" and day <= 5:
+        return code
+    if code == "w16" and day <= 6:
+        return code
+    return None
+
+
+def format_tv_start(start: datetime) -> str:
+    """A start as the television writes one: JST, offset ``+0900`` with no colon.
+    A television has never been sent the recorder's ``+09:00`` spelling."""
+    return start.astimezone(JST).strftime("%Y-%m-%dT%H:%M:%S+0900")
+
+
+def asking_body(uri: str, title: str, start: datetime, duration_sec: int, repeat_type: str) -> dict:
+    """What getConflictScheduleList 1.0 is asked: five fields and no others."""
+    return {"uri": uri, "title": title, "startDateTime": format_tv_start(start),
+            "durationSec": duration_sec, "repeatType": repeat_type}
+
+
+def creating_body(uri: str, title: str, start: datetime, duration_sec: int, repeat_type: str,
+                  event_id: int | None) -> tuple[dict, str]:
+    """(body, version) for addSchedule: 1.1 with the programme id when there is
+    one, else 1.0 by its times. Seven fields for 1.1, six for 1.0; no quality."""
+    body = asking_body(uri, title, start, duration_sec, repeat_type)
+    body["type"] = "recording"
+    if event_id is None:
+        return body, "1.0"
+    body["eventId"] = str(event_id)
+    return body, "1.1"
+
+
+def deletion_body(row: M.TVReservation) -> dict:
+    """What deleteSchedule is sent for a row: six fields, each as it was read --
+    the raw start string and the television's own form of the title (an empty
+    one for a row that came with none)."""
+    return {"id": row.id, "startDateTime": row.start_date_time_raw, "title": row.title or "",
+            "durationSec": row.duration_sec, "type": row.type, "uri": row.uri}
+
+
+def changing_body(row: M.TVReservation, repeat_type: str) -> dict:
+    """What addSchedule 1.2 is sent to change a row's repeat: its id and every
+    value it was read with, but the repeat. The programme id goes only on a row
+    read with one; nothing the list alone gives (station name, statuses,
+    quality) is sent, as upstream never sent it."""
+    body = {"id": row.id, "type": row.type, "uri": row.uri, "title": row.title or "",
+            "startDateTime": row.start_date_time_raw, "durationSec": row.duration_sec,
+            "repeatType": repeat_type}
+    if row.event_id is not None:
+        body["eventId"] = row.event_id
+    return body
+
+
 def _flag(value: Any) -> bool:
     """1.5 writes flags as the strings "true"/"false"; 1.2 and 1.0 as booleans."""
     return value is True or value == "true"
@@ -602,24 +689,35 @@ class ScalarTVClient:
     # -- what needs a registration --
 
     async def storage(self) -> M.TVStorage:
-        """The USB recording disk. Version 1.1 only; error 12 (an older set with no
-        way to say its disk) is supported=False, not an error."""
-        try:
-            result = await self.authenticated("system", "getStorageList", "1.1",
-                                              [{"uri": RECORDINGS_SOURCE}])
-        except TVRpcError as e:
-            if e.code == 12:
-                return M.TVStorage(supported=False)
-            raise
-        row = result[0][0] if isinstance(result, list) and result \
-            and isinstance(result[0], list) and result[0] else None
-        if not isinstance(row, dict):
-            raise TVUnreadable("getStorageList")
-        free_mb, total_mb = _int(row.get("freeCapacityMB")), _int(row.get("wholeCapacityMB"))
-        return M.TVStorage(supported=True, mounted=row.get("mounted") == "mounted",
-                           free_mb=free_mb, total_mb=total_mb,
-                           free_bytes=free_mb * BYTES_PER_MB if free_mb is not None else None,
-                           total_bytes=total_mb * BYTES_PER_MB if total_mb is not None else None)
+        """The USB recording disk: getStorageList 1.1, then 1.0 on error 12 with
+        the same parameters. The KJ-49X8500C measured here answers 1.1 with
+        error 12 while its system service speaks 1.0 and 1.1, so 1.0 is asked
+        before giving up; error 12 from both (an older set with no way to say
+        its disk) is supported=False, not an error. Which version answered is
+        cached in ``speaks``."""
+        known = self.speaks.get("getStorageList")
+        versions = [known] if known else ["1.1", "1.0"]
+        for version in versions:
+            try:
+                result = await self.authenticated("system", "getStorageList", version,
+                                                  [{"uri": RECORDINGS_SOURCE}])
+            except TVRpcError as e:
+                if e.code == 12:
+                    if version != versions[-1]:
+                        continue
+                    return M.TVStorage(supported=False)
+                raise
+            row = result[0][0] if isinstance(result, list) and result \
+                and isinstance(result[0], list) and result[0] else None
+            if not isinstance(row, dict):
+                raise TVUnreadable("getStorageList")
+            self.speaks["getStorageList"] = version
+            free_mb, total_mb = _int(row.get("freeCapacityMB")), _int(row.get("wholeCapacityMB"))
+            return M.TVStorage(supported=True, mounted=row.get("mounted") == "mounted",
+                               free_mb=free_mb, total_mb=total_mb,
+                               free_bytes=free_mb * BYTES_PER_MB if free_mb is not None else None,
+                               total_bytes=total_mb * BYTES_PER_MB if total_mb is not None else None)
+        raise TVUnreadable("getStorageList")   # unreachable: the loop returns or raises
 
     async def reservations(self) -> M.TVReservationList:
         """getScheduleList 1.1, falling back to 1.0 on error 12 (older sets; their
@@ -646,6 +744,82 @@ class ScalarTVClient:
         if not isinstance(rows, list):
             raise TVUnreadable("getScheduleList")
         return rows
+
+    async def station_uri(self, service_id: int) -> str | None:
+        """The uri a terrestrial reservation on ``service_id`` is sent with, as
+        the television itself lists it (avContent.getContentList 1.0, source
+        ``tv:isdbt``, paged as upstream pages stations), or None when its list
+        has no such station. The uri is taken as it came, never built from its
+        parts: the recorder's guide store holds no onid/tsid to build one from,
+        and the television gives a reservation's uri back byte for byte, so its
+        own spelling is the only one it has ever been sent. A station listed
+        under two different uris is ambiguous and refused, not guessed."""
+        found: set[str] = set()
+        index = 0
+        for _ in range(20):            # a thousand stations, as upstream bounds it
+            rows = await self.content_rows("1.0", {"source": "tv:isdbt",
+                                                   "stIdx": index, "cnt": RECORDINGS_PAGE})
+            for row in rows:
+                uri, triplet = row.get("uri"), row.get("tripletStr")
+                numbers = triplet.split(".") if isinstance(triplet, str) else []
+                if not _str(uri) or len(numbers) != 3 \
+                        or not all(n.isdigit() for n in numbers) or int(numbers[2]) != service_id:
+                    continue
+                if channel_of(uri) == ("td", service_id):
+                    found.add(uri)
+            if len(rows) < RECORDINGS_PAGE:
+                break
+            index += len(rows)
+        else:
+            raise TVUnreadable("getContentList")
+        if len(found) > 1:
+            raise TVError("テレビのチャンネル一覧でこの局の uri が一意に決まりませんでした")
+        return found.pop() if found else None
+
+    async def conflicts(self, asking: dict) -> list[M.TVReservation]:
+        """What the television would stop recording if ``asking`` were reserved:
+        getConflictScheduleList 1.0, which changes nothing there. Every named
+        row must read as a schedule row; one that cannot is an error, not a
+        reservation that costs nobody anything (upstream)."""
+        result = await self.authenticated("recording", "getConflictScheduleList", "1.0", [asking])
+        named = result[0] if isinstance(result, list) and result else None
+        if not isinstance(named, list):
+            raise TVUnreadable("getConflictScheduleList")
+        rows = []
+        for fields in named:
+            row = reservation_row(fields, listed_by_times=False)
+            if row is None:
+                raise TVUnreadable("getConflictScheduleList")
+            rows.append(row)
+        return rows
+
+    async def add_schedule(self, body: dict, version: str) -> int | None:
+        """Reserve ``body``: addSchedule in ``version`` (1.1 with a programme id,
+        1.0 by times; see ``creating_body``). The answer names no reservation --
+        what was made is read from the list afterwards -- and its annotation
+        number is handed back for whoever sent it to see. Nothing is resent
+        for silence: the first may have arrived."""
+        result = await self.authenticated("recording", "addSchedule", version, [body])
+        return _int(result[0].get("annotation")) if isinstance(result, list) and result \
+            and isinstance(result[0], dict) else None
+
+    async def change_repeat(self, row: M.TVReservation, repeat_type: str) -> int | None:
+        """Change a held reservation's repeat in place: addSchedule 1.2 with the
+        row as read (``changing_body``). Never a delete and a create, so the
+        programme stays reserved throughout. An id the television no longer
+        has is answered with error 41200 and makes nothing (upstream)."""
+        result = await self.authenticated("recording", "addSchedule", "1.2",
+                                          [changing_body(row, repeat_type)])
+        return _int(result[0].get("annotation")) if isinstance(result, list) and result \
+            and isinstance(result[0], dict) else None
+
+    async def delete_schedule(self, row: M.TVReservation) -> None:
+        """Take a reservation off the television: deleteSchedule 1.0 (the version
+        the KJ set measured here speaks), the row's six fields as read, as the
+        one object of the parameters. One request removes a repeating
+        reservation whole; a row it no longer has is error 41200. Nothing is
+        resent for silence: the first may have arrived."""
+        await self.authenticated("recording", "deleteSchedule", "1.0", [deletion_body(row)])
 
     async def recordings(self) -> M.TVRecordingList:
         """getContentList on the recording disk: 1.5 by ``uri``, then 1.2 and 1.0 by

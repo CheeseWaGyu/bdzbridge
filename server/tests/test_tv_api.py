@@ -70,8 +70,17 @@ class FakeTV:
         self.schedule_versions = {"1.1", "1.0"}
         self.content_versions = {"1.5", "1.2", "1.0"}
         self.storage_supported = True
-        self.schedule_rows = [SCHEDULE_ROW]
+        self.storage_versions = {"1.1", "1.0"}
+        self.schedule_rows = [dict(SCHEDULE_ROW)]
         self.content_rows = [CONTENT_ROW_15]
+        self.station_rows = [{"uri": SCHEDULE_ROW["uri"], "tripletStr": "32736.32736.1024",
+                              "title": SECRET_STATION}]
+        self.conflict_rows: list[dict] = []
+        self.add_versions = {"1.2", "1.1", "1.0"}
+        self.down = False               # transport failure: nothing answers
+        self.add_transport_failures = 0  # adds that arrive (row made) but whose answer is lost
+        self.delete_transport_failures = 0  # deletes that arrive but whose answer is lost
+        self.schedule_list_failures = 0  # getScheduleList transport failures, then it answers
         self.requests: list[dict] = []
 
     def deregister(self):
@@ -96,6 +105,8 @@ class FakeTV:
         return cookie.startswith("auth=") and cookie[5:] in self.valid_cookies
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("television unreachable", request=request)
         service = request.url.path.rsplit("/", 1)[-1]
         body = json.loads(request.content)
         method, version, params = body["method"], body["version"], body.get("params") or []
@@ -139,11 +150,14 @@ class FakeTV:
         if not self._authorised(request):
             return httpx.Response(403, json={"error": [403, "Forbidden"], "id": 1})
         if method == "getStorageList":
-            if not self.storage_supported or version != "1.1":
+            if not self.storage_supported or version not in self.storage_versions:
                 return self._error(12, "No such method")
             return httpx.Response(200, json={"result": [[{
                 "mounted": "mounted", "freeCapacityMB": 500_000, "wholeCapacityMB": 2_000_000}]], "id": 1})
         if method == "getScheduleList":
+            if self.schedule_list_failures:
+                self.schedule_list_failures -= 1
+                raise httpx.ConnectError("answer lost", request=request)
             if version not in self.schedule_versions:
                 return self._error(12, "No such method")
             rows = self.schedule_rows
@@ -154,7 +168,53 @@ class FakeTV:
             if version not in self.content_versions:
                 return self._error(12, "No such method")
             start, count = params[0]["stIdx"], params[0]["cnt"]
-            return httpx.Response(200, json={"result": [self.content_rows[start:start + count]], "id": 1})
+            source = params[0].get("source") or params[0].get("uri") or ""
+            rows = self.station_rows if source.startswith("tv:") else self.content_rows
+            return httpx.Response(200, json={"result": [rows[start:start + count]], "id": 1})
+        if method == "getConflictScheduleList":
+            return httpx.Response(200, json={"result": [self.conflict_rows], "id": 1})
+        if method == "addSchedule":
+            if version not in self.add_versions:
+                return self._error(12, "No such method")
+            body = params[0]
+            if "id" in body:      # 1.2 repeat change of a held row
+                row = next((r for r in self.schedule_rows if r["id"] == body["id"]), None)
+                if row is None:
+                    return self._error(41200, "No such schedule")
+                row["repeatType"] = body["repeatType"]
+                if self.add_transport_failures:
+                    self.add_transport_failures -= 1
+                    raise httpx.ConnectError("answer lost", request=request)
+                return httpx.Response(200, json={"result": [{"annotation": 0}], "id": 1})
+            if any(r.get("eventId") == body.get("eventId") and body.get("eventId") is not None
+                   and r["uri"] == body["uri"] for r in self.schedule_rows):
+                return self._error(41222, "Already reserved")
+            numbers = [int(r["id"].rsplit(".", 1)[1]) for r in self.schedule_rows
+                       if r["id"].rsplit(".", 1)[-1].isdigit()]
+            row = {"id": f"recording.{max(numbers, default=0) + 1}", "type": "recording",
+                   "uri": body["uri"], "startDateTime": body["startDateTime"],
+                   "durationSec": body["durationSec"], "title": body["title"],
+                   "channelName": SECRET_STATION, "repeatType": body["repeatType"],
+                   "overlapStatus": "notOverlapped", "recordingStatus": "notStarted",
+                   "quality": "DR"}
+            if body.get("eventId") is not None:
+                row["eventId"] = body["eventId"]
+            self.schedule_rows.append(row)
+            if self.add_transport_failures:
+                self.add_transport_failures -= 1
+                raise httpx.ConnectError("answer lost", request=request)
+            return httpx.Response(200, json={"result": [{"annotation": 0}], "id": 1})
+        if method == "deleteSchedule":
+            body = params[0][0] if isinstance(params[0], list) else params[0]
+            if version != "1.0":
+                return self._error(12, "No such method")
+            if not any(r["id"] == body["id"] for r in self.schedule_rows):
+                return self._error(41200, "No such schedule")
+            self.schedule_rows = [r for r in self.schedule_rows if r["id"] != body["id"]]
+            if self.delete_transport_failures:
+                self.delete_transport_failures -= 1
+                raise httpx.ConnectError("answer lost", request=request)
+            return httpx.Response(200, json={"result": [[]], "id": 1})
         return self._error(12, "No such method")
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Broadcasting = Literal["td", "bs", "cs", "bs4k", "cs4k"]
 Quality = Literal["DR", "XR", "XSR", "SR", "LSR", "LR", "ER", "EER"]
@@ -111,38 +111,92 @@ class ReservationCreated(BaseModel):
     conflicts: list[Reservation]
 
 
+class TvCreateProposal(BaseModel):
+    """A terrestrial reservation proposed for the television. With `event_id` the television
+    follows the programme; without it the reservation is by its times. The television records
+    in DR: a `quality` other than DR is refused when the proposal is made."""
+    model_config = ConfigDict(extra="forbid")
+
+    service_id: int
+    event_id: int | None = None
+    start: datetime
+    duration_sec: int = Field(ge=60, le=24 * 3600)
+    title: str | None = None
+    repeat: Repeat | None = None
+    quality: Quality | None = None
+
+
+class TvUpdateProposal(BaseModel):
+    """A change to a television reservation Muse itself inserted: repeat and/or quality,
+    nothing else. Only the repeat can actually change on the television (quality is DR
+    there; asking for another is refused when the proposal is made)."""
+    model_config = ConfigDict(extra="forbid")
+
+    reservation_id: str
+    repeat: Repeat | None = None
+    quality: Quality | None = None
+
+    @model_validator(mode="after")
+    def _something(self):
+        if self.repeat is None and self.quality is None:
+            raise ValueError("give at least one of repeat / quality")
+        return self
+
+
+class TvDeleteProposal(BaseModel):
+    """Deleting a television reservation Muse itself inserted."""
+    model_config = ConfigDict(extra="forbid")
+
+    reservation_id: str
+
+
 class ProposalCreate(BaseModel):
-    """A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.
-    Update and delete may target only a reservation Muse itself inserted (`muse_created`)."""
+    """A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`
+    (the recorder) or `tv_create` / `tv_update` / `tv_delete` (the television). Update and delete, on
+    either device, may target only a reservation Muse itself inserted (`muse_created`)."""
     create: ReservationCreate | None = None
     update: ReservationUpdate | None = None
     delete: bool = Field(default=False, description="propose deleting the reservation named by `reservation_id`")
-    reservation_id: str | None = Field(default=None, description="the reservation to change or delete; required with `update` / `delete`")
+    reservation_id: str | None = Field(default=None, description="the recorder reservation to change or delete; required with `update` / `delete`")
+    tv_create: TvCreateProposal | None = None
+    tv_update: TvUpdateProposal | None = None
+    tv_delete: TvDeleteProposal | None = None
 
     @model_validator(mode="after")
     def _one_kind(self):
-        kinds = [self.create is not None, self.update is not None, self.delete]
+        kinds = [self.create is not None, self.update is not None, self.delete,
+                 self.tv_create is not None, self.tv_update is not None, self.tv_delete is not None]
         if sum(kinds) != 1:
-            raise ValueError("give exactly one of create / update / delete")
+            raise ValueError("give exactly one of create / update / delete / tv_create / tv_update / tv_delete")
         if (self.update is not None or self.delete) and not self.reservation_id:
             raise ValueError("reservation_id is required with update / delete")
+        if (self.tv_create is not None or self.tv_update is not None or self.tv_delete is not None) \
+                and self.reservation_id:
+            raise ValueError("reservation_id is not used with tv_create / tv_update / tv_delete; "
+                             "tv_update and tv_delete carry their own")
         return self
 
 
 class ProposalConflictReport(BaseModel):
-    ok: bool | None = Field(description="null when the recorder could not be asked (standby); rechecked at approval")
-    conflicts: list[Reservation] = Field(default_factory=list)
+    ok: bool | None = Field(description="null when the device could not be asked (recorder standby, "
+                                        "television unreachable or unregistered); rechecked at approval")
+    conflicts: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="the reservations the proposal would conflict with: recorder Reservation rows, "
+                    "or television reservation rows for a tv_create")
     error: str | None = None
 
 
 class Proposal(BaseModel):
     id: str
-    kind: Literal["create", "update", "delete"]
+    kind: Literal["create", "update", "delete", "tv_create", "tv_update", "tv_delete"]
     status: Literal["pending", "approving", "executed", "rejected", "expired"]
     payload: dict[str, Any]
     payload_hash: str
     conflict_report: ProposalConflictReport | None = None
-    target_snapshot: Reservation | None = None
+    target_snapshot: dict[str, Any] | None = Field(
+        default=None, description="the target reservation as read when proposed: a recorder "
+                                  "Reservation row, or a television reservation row for tv_update/tv_delete")
     warnings: list[str] = Field(default_factory=list)
     created_at: datetime
     expires_at: datetime

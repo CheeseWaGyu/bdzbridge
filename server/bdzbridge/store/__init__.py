@@ -9,11 +9,12 @@ from .ledger import LedgerMixin
 from .proposals import ProposalsMixin
 from .rules import RulesMixin
 from .titles import TitlesMixin
+from .tv_ledger import TVLedgerMixin
 
 __all__ = ["SCHEMA_VERSION", "ProgramRow", "Store", "search_norm"]
 
 
-class Store(GuideMixin, RulesMixin, TitlesMixin, ProposalsMixin, LedgerMixin, StoreBase):
+class Store(GuideMixin, RulesMixin, TitlesMixin, ProposalsMixin, LedgerMixin, TVLedgerMixin, StoreBase):
     def __init__(self, path: str):
         super().__init__(path)
         # one-time seed of the Muse reservation ledger from executed proposals

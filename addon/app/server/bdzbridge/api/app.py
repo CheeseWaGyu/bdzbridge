@@ -53,10 +53,13 @@ def create_app(settings: Settings | None = None, bridge: Bridge | None = None) -
                   openapi_url="/openapi.json" if settings.api_docs else None)
     for r in (recorder, guide, reservations, rules, titles, jobs, proposals):
         app.include_router(r.router)
-    # The television (KJ Bravia): PIN registration + capability probe + read-only lists.
+    # The television (KJ Bravia): PIN registration + capability probe + read-only lists,
+    # and reservation writes through proposals (tv_create/tv_update/tv_delete).
     # Credentials live beside the database (/data in the add-on), mode 0600.
+    # app.state.tv is the same instance the proposals router executes through.
     tv_data_dir = Path(settings.db_path).parent if settings.db_path != ":memory:" else Path("data")
-    app.include_router(make_tv_router(TVService(data_dir=tv_data_dir)))
+    app.state.tv = TVService(data_dir=tv_data_dir)
+    app.include_router(make_tv_router(app.state.tv))
 
     static_dir = Path(settings.static_dir) if settings.static_dir else Path(__file__).resolve().parents[3] / "web" / "dist"
     if static_dir.is_dir():

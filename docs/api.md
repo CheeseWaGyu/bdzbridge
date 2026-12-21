@@ -442,10 +442,11 @@ Proposals, pending first, then newest. Expired pending proposals are marked on r
 
 ### POST /proposals
 
-Propose a reservation create, update or delete for the owner's approval. Nothing is written
-to the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).
-`force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.
-Proposals expire after 24 hours.
+Propose a reservation create, update or delete for the owner's approval, on the recorder
+(`create`/`update`/`delete`) or the television (`tv_create`/`tv_update`/`tv_delete`).
+Nothing is written to either device. Update/delete target only a reservation Muse itself
+inserted (403 otherwise). `force` is ignored: a conflicting proposal can be approved only
+once it no longer conflicts. Proposals expire after 24 hours.
 
 リクエスト本文: `ProposalCreate`
 
@@ -911,12 +912,12 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 ### Proposal
 
 - `id`: string
-- `kind`: "create" | "update" | "delete"
+- `kind`: "create" | "update" | "delete" | "tv_create" | "tv_update" | "tv_delete"
 - `status`: "pending" | "approving" | "executed" | "rejected" | "expired"
 - `payload`: dict
 - `payload_hash`: string
 - `conflict_report`: ProposalConflictReport | null （省略可）
-- `target_snapshot`: Reservation | null （省略可）
+- `target_snapshot`: dict | null （省略可） — the target reservation as read when proposed: a recorder Reservation row, or a television reservation row for tv_update/tv_delete
 - `warnings`: list[string] （省略可）
 - `created_at`: datetime
 - `expires_at`: datetime
@@ -926,19 +927,53 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 
 ### ProposalConflictReport
 
-- `ok`: boolean | null — null when the recorder could not be asked (standby); rechecked at approval
-- `conflicts`: list[Reservation] （省略可）
+- `ok`: boolean | null — null when the device could not be asked (recorder standby, television unreachable or unregistered); rechecked at approval
+- `conflicts`: list[dict] （省略可） — the reservations the proposal would conflict with: recorder Reservation rows, or television reservation rows for a tv_create
 - `error`: string | null （省略可）
 
 ### ProposalCreate
 
-A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.
-Update and delete may target only a reservation Muse itself inserted (`muse_created`).
+A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`
+(the recorder) or `tv_create` / `tv_update` / `tv_delete` (the television). Update and delete, on
+either device, may target only a reservation Muse itself inserted (`muse_created`).
 
 - `create`: ReservationCreate | null （省略可）
 - `update`: ReservationUpdate | null （省略可）
 - `delete`: boolean （省略可、既定 `false`） — propose deleting the reservation named by `reservation_id`
-- `reservation_id`: string | null （省略可） — the reservation to change or delete; required with `update` / `delete`
+- `reservation_id`: string | null （省略可） — the recorder reservation to change or delete; required with `update` / `delete`
+- `tv_create`: TvCreateProposal | null （省略可）
+- `tv_update`: TvUpdateProposal | null （省略可）
+- `tv_delete`: TvDeleteProposal | null （省略可）
+
+### TvCreateProposal
+
+A terrestrial reservation proposed for the television. With `event_id` the television
+follows the programme; without it the reservation is by its times. The television records
+in DR: a `quality` other than DR is refused when the proposal is made.
+
+- `service_id`: integer
+- `event_id`: integer | null （省略可）
+- `start`: datetime
+- `duration_sec`: integer
+- `title`: string | null （省略可）
+- `repeat`: "none" | "title" | "daily" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun" | "mon-fri" | "mon-sat" | null （省略可）
+- `quality`: "DR" | "XR" | "XSR" | "SR" | "LSR" | "LR" | "ER" | "EER" | null （省略可）
+
+### TvUpdateProposal
+
+A change to a television reservation Muse itself inserted: repeat and/or quality,
+nothing else. Only the repeat can actually change on the television (quality is DR
+there; asking for another is refused when the proposal is made).
+
+- `reservation_id`: string
+- `repeat`: "none" | "title" | "daily" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun" | "mon-fri" | "mon-sat" | null （省略可）
+- `quality`: "DR" | "XR" | "XSR" | "SR" | "LSR" | "LR" | "ER" | "EER" | null （省略可）
+
+### TvDeleteProposal
+
+Deleting a television reservation Muse itself inserted.
+
+- `reservation_id`: string
 
 ### ApprovalSession
 
@@ -1057,6 +1092,7 @@ delete/update has only been seen to be accepted with the row sent back as read.
 - `quality`: string | null （省略可）
 - `event_id`: string | null （省略可） — absent on getScheduleList 1.0 rows and on reservations made by their times
 - `listed_by_times`: boolean （省略可、既定 `false`） — listed by getScheduleList 1.0, whose rows carry no eventId
+- `muse_created`: boolean （省略可、既定 `false`） — Muse が承認済み提案で入れた予約。Muse が変更・削除を提案できるのはこれだけ
 
 ### TVRecordingList
 
@@ -1084,7 +1120,7 @@ there is deliberately no delete/protection endpoint for recordings.
 
 ### TVStorage
 
-- `supported`: boolean — False when the television has no getStorageList 1.1 (older sets)
+- `supported`: boolean — False when the television answers neither getStorageList 1.1 nor 1.0
 - `mounted`: boolean （省略可、既定 `false`）
 - `free_mb`: integer | null （省略可）
 - `total_mb`: integer | null （省略可）

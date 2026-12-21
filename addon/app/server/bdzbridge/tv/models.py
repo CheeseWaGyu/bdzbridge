@@ -1,11 +1,12 @@
 """Response/request models for the TV (Sony BRAVIA Scalar Web API) endpoints.
 
-Defined inside the tv package on purpose: Phase B is wired in by the coordinator
-afterwards, and ``api/schemas.py`` belongs to the recorder API. Nothing here ever
-carries the registration cookie or the client id -- both are secrets (anything on
-the LAN that knows a registered client id can obtain a cookie without a PIN, as
-the upstream Swift client notes), so they live only in the server-side credential
-file and in request headers to the television itself.
+Defined inside the tv package on purpose: ``api/schemas.py`` belongs to the
+recorder API, and the proposal shapes that target the television live there
+beside the recorder's. Nothing here ever carries the registration cookie or
+the client id -- both are secrets (anything on the LAN that knows a registered
+client id can obtain a cookie without a PIN, as the upstream Swift client
+notes), so they live only in the server-side credential file and in request
+headers to the television itself.
 """
 from __future__ import annotations
 
@@ -84,6 +85,8 @@ class TVReservation(BaseModel):
                                                            "reservations made by their times")
     listed_by_times: bool = Field(default=False, description="listed by getScheduleList 1.0, whose rows "
                                                              "carry no eventId")
+    muse_created: bool = Field(default=False, description="Muse が承認済み提案で入れた予約。"
+                                                           "Muse が変更・削除を提案できるのはこれだけ")
 
 
 class TVReservationList(BaseModel):
@@ -118,7 +121,7 @@ class TVRecordingList(BaseModel):
 
 
 class TVStorage(BaseModel):
-    supported: bool = Field(description="False when the television has no getStorageList 1.1 (older sets)")
+    supported: bool = Field(description="False when the television answers neither getStorageList 1.1 nor 1.0")
     mounted: bool = False
     free_mb: int | None = None
     total_mb: int | None = None

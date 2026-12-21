@@ -56,18 +56,90 @@ export function sortProposals(list) {
 }
 
 // Proposal kinds as the approval tab names them; an unknown kind is shown as the server sent it.
+// The tv_* kinds act on the KJ television, not the recorder, and say so in their name.
 export function proposalKindLabel(kind) {
-  return { create: '新規予約', update: '予約変更', delete: '予約削除' }[kind] ?? kind
+  return {
+    create: '新規予約', update: '予約変更', delete: '予約削除',
+    tv_create: 'KJテレビ新規予約', tv_update: 'KJテレビ予約変更', tv_delete: 'KJテレビ予約削除',
+  }[kind] ?? kind
+}
+
+// Whether a proposal acts on the KJ television: by its kind, or by the payload's target when the
+// server sent one. Everything else is a recorder (BDZ) proposal.
+export function isTvProposal(p) {
+  return p?.payload?.target === 'tv' || (typeof p?.kind === 'string' && p.kind.startsWith('tv_'))
+}
+
+// Whether approving removes a reservation, on either machine.
+export function isDeleteProposal(p) {
+  return p?.kind === 'delete' || p?.kind === 'tv_delete'
+}
+
+const endOf = (start, durationSec) => new Date(new Date(start).getTime() + (durationSec ?? 0) * 1000).toISOString()
+
+// The fields an update proposal would change, before → after; a null in the payload changes
+// nothing. A recorder update may move the reservation and its disk; a KJ television update
+// changes only the repeat and the quality (its payload's title/start describe the reservation,
+// they are not changes). The snapshot is the current row: a television row names its repeat
+// `repeat_type` and may carry raw values where the payload carries the shared enums, so a
+// value counts as unchanged when either the raw value or its label already matches.
+// `labels` names enum values for the reader: qualityLabel, repeatLabel, destinationLabel.
+export function proposalDiffs(p, labels = {}) {
+  if (p?.kind !== 'update' && p?.kind !== 'tv_update') return []
+  const qualityLabel = labels.qualityLabel ?? ((q) => q)
+  const repeatLabel = labels.repeatLabel ?? ((r) => r)
+  const destinationLabel = labels.destinationLabel ?? ((d) => d)
+  const s = p.target_snapshot ?? {}, v = p.payload ?? {}, out = []
+  if (p.kind === 'update') {
+    if (v.title != null && v.title !== s.title) out.push({ label: 'タイトル', before: s.title ?? '—', after: v.title })
+    if (v.start != null || v.duration_sec != null) {
+      const before = s.start ? fmtSpan(s.start, s.end ?? endOf(s.start, s.duration_sec)) : '—'
+      const afterStart = v.start ?? s.start
+      const after = afterStart ? fmtSpan(afterStart, endOf(afterStart, v.duration_sec ?? s.duration_sec)) : '—'
+      if (before !== after) out.push({ label: '日時', before, after })
+    }
+  }
+  const changed = (next, rawBefore, labelBefore, labelOf) =>
+    next != null && next !== rawBefore && labelOf(next) !== rawBefore && labelOf(next) !== labelBefore
+  if (changed(v.quality, s.quality, s.quality_label, qualityLabel)) {
+    out.push({ label: '録画モード', before: s.quality_label ?? qualityLabel(s.quality) ?? '—', after: qualityLabel(v.quality) })
+  }
+  const repeatBefore = s.repeat ?? s.repeat_type
+  if (changed(v.repeat, repeatBefore, s.repeat_label, repeatLabel)) {
+    out.push({ label: '毎回録画', before: s.repeat_label ?? repeatLabel(repeatBefore) ?? '—', after: repeatLabel(v.repeat) })
+  }
+  if (p.kind === 'update' && v.destination != null && v.destination !== s.destination) {
+    out.push({ label: '録画先', before: s.destination ? destinationLabel(s.destination) : '—', after: destinationLabel(v.destination) })
+  }
+  return out
+}
+
+// One conflicting reservation as the approval tab lists it. A television row names its channel
+// `channel_name` and its repeat `repeat_type`; `muse_created` marks a reservation Muse itself
+// inserted, the only kind it may later propose changing or deleting.
+export function proposalConflictText(c, labels = {}) {
+  const qualityLabel = labels.qualityLabel ?? ((q) => q)
+  const repeatLabel = labels.repeatLabel ?? ((r) => r)
+  const channel = c.service_name ?? c.channel_name ?? ''
+  const span = c.start ? fmtSpan(c.start, c.end ?? endOf(c.start, c.duration_sec)) : ''
+  const extra = [c.repeat_label ?? repeatLabel(c.repeat ?? c.repeat_type), c.quality_label ?? qualityLabel(c.quality),
+    c.muse_created ? 'Muse作成' : ''].filter(Boolean).join(' · ')
+  return [c.title ?? '(タイトルなし)', [channel, span, extra].filter(Boolean).join('　')].filter(Boolean).join('　')
 }
 
 // What an executed proposal did, for the approval tab: a delete's result names the reservation
 // that is gone (`deleted_reservation`), a create/update the one now held (`reservation`).
+// A television proposal's result says which machine it acted on.
 export function proposalResultText(p) {
   const r = p?.result
   if (!r) return ''
   const named = (v) => [v.title, v.start ? fmtDateTime(v.start) : ''].filter(Boolean).join(' ')
-  if (r.deleted_reservation) return `実行結果：予約を削除しました（${named(r.deleted_reservation)}）`
-  if (r.reservation) return `実行結果：${named(r.reservation)}`
+  const deleted = r.deleted_reservation ?? r.deleted_tv_reservation
+  const held = r.reservation ?? r.tv_reservation
+  if (deleted) return isTvProposal(p)
+    ? `実行結果：KJテレビの予約を削除しました（${named(deleted)}）`
+    : `実行結果：予約を削除しました（${named(deleted)}）`
+  if (held) return isTvProposal(p) ? `実行結果：KJテレビ：${named(held)}` : `実行結果：${named(held)}`
   return r.message ?? r.error ?? ''
 }
 

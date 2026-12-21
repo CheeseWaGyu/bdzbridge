@@ -14,7 +14,9 @@ Auth, by endpoint:
   via the same rule as the other GET routers (api and read tokens, and the
   proposal token's GET), or an Ingress session so the PWA's TV tab can read
   without a token. Writes do not exist here at all: recordings are view-only,
-  and reservation writes are a later phase through proposals (package docstring).
+  and reservation writes go through proposals (tv_create/tv_update/tv_delete,
+  own-only for update/delete; package docstring). Reservation rows carry
+  ``muse_created`` from the store's TV ledger.
 
 An unregistered television is a clean 409, never a 500; a television that does
 not answer is a 502 with the client's explanation.
@@ -121,9 +123,18 @@ def make_router(service: TVService | None = None) -> APIRouter:
                 dependencies=[Depends(_read_lists)])
     async def tv_reservations(request: Request):
         try:
-            return await svc(request).reservations()
+            listing = await svc(request).reservations()
         except TVError as e:
             raise _http(e) from None
+        # ownership is judged over the whole list against the TV ledger, so a
+        # duplicated id claims neither row (see store/tv_ledger.py)
+        bridge = getattr(request.app.state, "bridge", None)
+        if bridge is not None:
+            owned = bridge.store.muse_tv_owned(
+                [item.model_dump(mode="json") for item in listing.items])
+            for item in listing.items:
+                item.muse_created = item.id in owned
+        return listing
 
     @router.get("/recordings", response_model=M.TVRecordingList,
                 dependencies=[Depends(_read_lists)])

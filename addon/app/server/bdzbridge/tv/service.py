@@ -1,5 +1,8 @@
 """TV service: owns the credential file, a pending PIN registration, and the
-per-operation Scalar clients. The router talks only to this.
+per-operation Scalar clients. The router talks only to this, and so does the
+proposal machinery when an approved tv_create/tv_update/tv_delete executes
+(through ``session``, which serialises writers). Recordings stay view-only:
+no method here deletes or protects one.
 
 Coordinator wiring (see also the package docstring):
 
@@ -12,6 +15,7 @@ A transport can be injected for tests; in production leave it None.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -79,6 +83,7 @@ class TVService:
         self._now = now_fn or (lambda: datetime.now(UTC))
         self._pending: _Pending | None = None
         self._speaks: dict[str, str] = {}
+        self._write_lock = asyncio.Lock()
 
     # -- state --
 
@@ -194,6 +199,16 @@ class TVService:
         except TVError:
             status.reachable = False
         return status
+
+    @asynccontextmanager
+    async def session(self):
+        """A registered client for one multi-step operation (a proposal's
+        check-then-write-then-read-back), cookie renewed first, writers
+        serialised so two approvals cannot both pass a duplicate check and
+        then both add. Raises TVNotRegistered when no registration is held."""
+        async with self._write_lock, self._client(self._require_registered_host()) as client:
+            await client.ensure_fresh_cookie()
+            yield client
 
     # -- reads --
 

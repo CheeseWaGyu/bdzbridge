@@ -2169,7 +2169,7 @@
      "proposals"
     ],
     "summary": "Proposal Create",
-    "description": "Propose a reservation create, update or delete for the owner's approval. Nothing is written\nto the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).\n`force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.\nProposals expire after 24 hours.",
+    "description": "Propose a reservation create, update or delete for the owner's approval, on the recorder\n(`create`/`update`/`delete`) or the television (`tv_create`/`tv_update`/`tv_delete`).\nNothing is written to either device. Update/delete target only a reservation Muse itself\ninserted (403 otherwise). `force` is ignored: a conflicting proposal can be approved only\nonce it no longer conflicts. Proposals expire after 24 hours.",
     "operationId": "proposal_create_api_v1_proposals_post",
     "requestBody": {
      "content": {
@@ -3386,7 +3386,10 @@
       "enum": [
        "create",
        "update",
-       "delete"
+       "delete",
+       "tv_create",
+       "tv_update",
+       "tv_delete"
       ],
       "title": "Kind"
      },
@@ -3423,12 +3426,15 @@
      "target_snapshot": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/Reservation"
+        "additionalProperties": true,
+        "type": "object"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Target Snapshot",
+      "description": "the target reservation as read when proposed: a recorder Reservation row, or a television reservation row for tv_update/tv_delete"
      },
      "warnings": {
       "items": {
@@ -3507,14 +3513,16 @@
        }
       ],
       "title": "Ok",
-      "description": "null when the recorder could not be asked (standby); rechecked at approval"
+      "description": "null when the device could not be asked (recorder standby, television unreachable or unregistered); rechecked at approval"
      },
      "conflicts": {
       "items": {
-       "$ref": "#/components/schemas/Reservation"
+       "additionalProperties": true,
+       "type": "object"
       },
       "type": "array",
-      "title": "Conflicts"
+      "title": "Conflicts",
+      "description": "the reservations the proposal would conflict with: recorder Reservation rows, or television reservation rows for a tv_create"
      },
      "error": {
       "anyOf": [
@@ -3572,12 +3580,42 @@
        }
       ],
       "title": "Reservation Id",
-      "description": "the reservation to change or delete; required with `update` / `delete`"
+      "description": "the recorder reservation to change or delete; required with `update` / `delete`"
+     },
+     "tv_create": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TvCreateProposal"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tv_update": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TvUpdateProposal"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tv_delete": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TvDeleteProposal"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
     "title": "ProposalCreate",
-    "description": "A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.\nUpdate and delete may target only a reservation Muse itself inserted (`muse_created`)."
+    "description": "A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`\n(the recorder) or `tv_create` / `tv_update` / `tv_delete` (the television). Update and delete, on\neither device, may target only a reservation Muse itself inserted (`muse_created`)."
    },
    "ProposalDecision": {
     "properties": {
@@ -5378,6 +5416,12 @@
       "title": "Listed By Times",
       "description": "listed by getScheduleList 1.0, whose rows carry no eventId",
       "default": false
+     },
+     "muse_created": {
+      "type": "boolean",
+      "title": "Muse Created",
+      "description": "Muse が承認済み提案で入れた予約。Muse が変更・削除を提案できるのはこれだけ",
+      "default": false
      }
     },
     "type": "object",
@@ -5564,7 +5608,7 @@
      "supported": {
       "type": "boolean",
       "title": "Supported",
-      "description": "False when the television has no getStorageList 1.1 (older sets)"
+      "description": "False when the television answers neither getStorageList 1.1 nor 1.0"
      },
      "mounted": {
       "type": "boolean",
@@ -5885,6 +5929,178 @@
      "protected"
     ],
     "title": "TitlesProtect"
+   },
+   "TvCreateProposal": {
+    "properties": {
+     "service_id": {
+      "type": "integer",
+      "title": "Service Id"
+     },
+     "event_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Id"
+     },
+     "start": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Start"
+     },
+     "duration_sec": {
+      "type": "integer",
+      "maximum": 86400.0,
+      "minimum": 60.0,
+      "title": "Duration Sec"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "repeat": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "none",
+         "title",
+         "daily",
+         "mon",
+         "tue",
+         "wed",
+         "thu",
+         "fri",
+         "sat",
+         "sun",
+         "mon-fri",
+         "mon-sat"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Repeat"
+     },
+     "quality": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "DR",
+         "XR",
+         "XSR",
+         "SR",
+         "LSR",
+         "LR",
+         "ER",
+         "EER"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quality"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "service_id",
+     "start",
+     "duration_sec"
+    ],
+    "title": "TvCreateProposal",
+    "description": "A terrestrial reservation proposed for the television. With `event_id` the television\nfollows the programme; without it the reservation is by its times. The television records\nin DR: a `quality` other than DR is refused when the proposal is made."
+   },
+   "TvDeleteProposal": {
+    "properties": {
+     "reservation_id": {
+      "type": "string",
+      "title": "Reservation Id"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "reservation_id"
+    ],
+    "title": "TvDeleteProposal",
+    "description": "Deleting a television reservation Muse itself inserted."
+   },
+   "TvUpdateProposal": {
+    "properties": {
+     "reservation_id": {
+      "type": "string",
+      "title": "Reservation Id"
+     },
+     "repeat": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "none",
+         "title",
+         "daily",
+         "mon",
+         "tue",
+         "wed",
+         "thu",
+         "fri",
+         "sat",
+         "sun",
+         "mon-fri",
+         "mon-sat"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Repeat"
+     },
+     "quality": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "DR",
+         "XR",
+         "XSR",
+         "SR",
+         "LSR",
+         "LR",
+         "ER",
+         "EER"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quality"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "reservation_id"
+    ],
+    "title": "TvUpdateProposal",
+    "description": "A change to a television reservation Muse itself inserted: repeat and/or quality,\nnothing else. Only the repeat can actually change on the television (quality is DR\nthere; asking for another is refused when the proposal is made)."
    },
    "UsbDisk": {
     "properties": {
