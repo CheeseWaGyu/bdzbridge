@@ -75,39 +75,49 @@ class TVLedgerMixin:
             "SELECT * FROM muse_tv_reservations ORDER BY reservation_id")]
 
     def _tv_ledger_insert(self, identity: dict, proposal_id: str | None, at: str,
+                          tv_registration_id: str,
                           created_at: str | None = None) -> None:
+        if not tv_registration_id:
+            raise ValueError("television reservation requires a registration binding")
         self.db.execute(
             "INSERT OR REPLACE INTO muse_tv_reservations"
-            " (reservation_id, uri, event_id, title, start, source_proposal_id, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " (reservation_id, uri, event_id, title, start, source_proposal_id, created_at, updated_at,"
+            " tv_registration_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (identity["id"], identity["uri"], identity["event_id"], identity["title"],
-             identity["start"], proposal_id, created_at or at, at))
+             identity["start"], proposal_id, created_at or at, at, tv_registration_id))
 
-    def muse_tv_ledger_add(self, row: dict, proposal_id: str | None, now: datetime) -> None:
+    def muse_tv_ledger_add(self, row: dict, proposal_id: str | None, now: datetime,
+                           tv_registration_id: str) -> None:
         """Record a TV reservation Muse just inserted (an executed tv_create)."""
         with self._lock, self.db:
-            self._tv_ledger_insert(tv_identity_of(row), proposal_id, now.isoformat())
+            self._tv_ledger_insert(tv_identity_of(row), proposal_id, now.isoformat(), tv_registration_id)
 
-    def muse_tv_ledger_refresh(self, entry_id: str, row: dict, now: datetime) -> None:
+    def muse_tv_ledger_refresh(self, entry_id: str, row: dict, now: datetime,
+                               tv_registration_id: str) -> None:
         """Refresh an entry after an executed tv_update, keeping its origin."""
         with self._lock, self.db:
             old = self.muse_tv_ledger_entry(entry_id)
-            if old is not None and entry_id != row["id"]:
+            if old is None or old["tv_registration_id"] != tv_registration_id:
+                raise ValueError("television reservation ledger registration changed")
+            if entry_id != row["id"]:
                 self.db.execute("DELETE FROM muse_tv_reservations WHERE reservation_id=?", (entry_id,))
             self._tv_ledger_insert(tv_identity_of(row),
-                                   old["source_proposal_id"] if old else None, now.isoformat(),
-                                   created_at=old["created_at"] if old else None)
+                                   old["source_proposal_id"], now.isoformat(), tv_registration_id,
+                                   created_at=old["created_at"])
 
-    def muse_tv_ledger_remove(self, entry_id: str) -> None:
+    def muse_tv_ledger_remove(self, entry_id: str, tv_registration_id: str) -> None:
         """Drop an entry after an executed tv_delete."""
         with self._lock, self.db:
-            self.db.execute("DELETE FROM muse_tv_reservations WHERE reservation_id=?", (entry_id,))
+            self.db.execute("DELETE FROM muse_tv_reservations WHERE reservation_id=? AND tv_registration_id=?",
+                            (entry_id, tv_registration_id))
 
-    def muse_tv_owned(self, rows: list[dict]) -> dict[str, dict]:
+    def muse_tv_owned(self, rows: list[dict], tv_registration_id: str | None) -> dict[str, dict]:
         """Which of these serialized TV rows are Muse's: current id -> ledger entry.
 
         The whole current list is needed so a duplicated id claims neither row.
         """
+        if tv_registration_id is None:
+            return {}
         entries = {e["reservation_id"]: e for e in self.muse_tv_ledger_entries()}
         counts: dict[str, int] = {}
         for row in rows:
@@ -116,6 +126,7 @@ class TVLedgerMixin:
         for row in rows:
             entry = entries.get(row["id"])
             if entry is not None and counts[row["id"]] == 1 \
+                    and entry["tv_registration_id"] == tv_registration_id \
                     and _tv_agrees(entry, tv_identity_of(row)):
                 owned[row["id"]] = entry
         return owned

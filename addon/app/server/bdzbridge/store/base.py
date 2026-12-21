@@ -39,14 +39,15 @@ CREATE TABLE IF NOT EXISTS proposals (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
   payload TEXT NOT NULL, payload_hash TEXT NOT NULL, conflict_report TEXT, target_snapshot TEXT,
   warnings TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
-  decided_by TEXT, decided_at TEXT, result TEXT);
+  decided_by TEXT, decided_at TEXT, result TEXT, tv_registration_id TEXT);
 CREATE TABLE IF NOT EXISTS muse_reservations (
   reservation_id TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL,
   broadcasting TEXT NOT NULL, service_id INTEGER NOT NULL, event_id INTEGER,
   source_proposal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS muse_tv_reservations (
   reservation_id TEXT PRIMARY KEY, uri TEXT NOT NULL, event_id TEXT, title TEXT,
-  start TEXT NOT NULL, source_proposal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  start TEXT NOT NULL, source_proposal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  tv_registration_id TEXT);
 CREATE INDEX IF NOT EXISTS ix_programs_time ON programs (bt, service_id, start);
 CREATE INDEX IF NOT EXISTS ix_programs_start ON programs (bt, start);
 """
@@ -90,6 +91,12 @@ class StoreBase:
             # the rules are the reader's own and survive a schema change, so a column is added to them in place
             if "destination" not in {c["name"] for c in self.db.execute("PRAGMA table_info(rules)")}:
                 self.db.execute("ALTER TABLE rules ADD COLUMN destination TEXT NOT NULL DEFAULT 'HDD'")
+            if "tv_registration_id" not in {
+                    c["name"] for c in self.db.execute("PRAGMA table_info(proposals)")}:
+                self.db.execute("ALTER TABLE proposals ADD COLUMN tv_registration_id TEXT")
+            if "tv_registration_id" not in {
+                    c["name"] for c in self.db.execute("PRAGMA table_info(muse_tv_reservations)")}:
+                self.db.execute("ALTER TABLE muse_tv_reservations ADD COLUMN tv_registration_id TEXT")
             if self.get_meta("schema_version") != SCHEMA_VERSION:
                 # the cache is disposable: rebuild tables on a schema change
                 self.db.executescript("DROP TABLE programs; DROP TABLE channels; DROP TABLE IF EXISTS logos; DELETE FROM meta WHERE key LIKE 'epg_refreshed:%';")

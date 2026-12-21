@@ -122,8 +122,11 @@ def make_router(service: TVService | None = None) -> APIRouter:
     @router.get("/reservations", response_model=M.TVReservationList,
                 dependencies=[Depends(_read_lists)])
     async def tv_reservations(request: Request):
+        service = svc(request)
         try:
-            listing = await svc(request).reservations()
+            async with service.session() as client:
+                listing = await client.reservations()
+                registration_id = service.registration_id
         except TVError as e:
             raise _http(e) from None
         # ownership is judged over the whole list against the TV ledger, so a
@@ -131,7 +134,7 @@ def make_router(service: TVService | None = None) -> APIRouter:
         bridge = getattr(request.app.state, "bridge", None)
         if bridge is not None:
             owned = bridge.store.muse_tv_owned(
-                [item.model_dump(mode="json") for item in listing.items])
+                [item.model_dump(mode="json") for item in listing.items], registration_id)
             for item in listing.items:
                 item.muse_created = item.id in owned
         return listing

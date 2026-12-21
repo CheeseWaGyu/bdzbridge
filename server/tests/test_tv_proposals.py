@@ -8,6 +8,7 @@ tv_create for service 1024 / event 14792 is Monday 2026-09-14 05:00 JST.
 """
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime
 
 import httpx
@@ -101,6 +102,7 @@ def harness(tmp_path, tv):
 def test_tv_create_happy_path(harness):
     p = propose(harness.client, TV_CREATE)
     assert p["kind"] == "tv_create" and p["status"] == "pending"
+    assert "tv_registration_id" not in p
     assert p["payload"]["target"] == "tv" and p["payload"]["service_name"]
     assert p["payload"]["title"]  # resolved from the recorder's EPG
     assert p["payload"]["repeat"] == "none" and p["payload"]["quality"] == "DR"
@@ -266,6 +268,40 @@ def test_tv_delete_happy_path(harness):
     assert approve(harness.client, p).status_code == 409
 
 
+def test_repairing_to_another_tv_invalidates_pending_delete(harness, tv):
+    own = harness.make_own()
+    old_registration_id = harness.service.registration_id
+    proposal = propose(harness.client, {"tv_delete": {"reservation_id": own["id"]}})
+
+    # A different television at the same address does not know this client id.
+    # It reports the same reservation id and identity, which used to transfer
+    # the old TV's ledger authority to the new set.
+    tv.registered_ids.clear()
+    tv.valid_cookies.clear()
+    csrf = harness.client.get("/api/v1/tv/status", headers=INGRESS).json()["csrf_token"]
+    started = harness.client.post(
+        "/api/v1/tv/register/start", headers=INGRESS,
+        json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf},
+    )
+    assert started.status_code == 200 and started.json()["status"] == "pin_needed"
+    confirmed = harness.client.post(
+        "/api/v1/tv/register/confirm", headers=INGRESS, json={"pin": tv.pin, "csrf_token": csrf})
+    assert confirmed.status_code == 200
+    assert harness.service.registration_id != old_registration_id
+
+    result = approve(harness.client, proposal)
+    assert result.status_code == 409 and "registration changed" in result.json()["detail"]
+    assert harness.tv.schedule_rows[0]["id"] == own["id"]
+    assert harness.requests("deleteSchedule") == []
+    assert harness.bridge.store.muse_tv_ledger_entry(own["id"])["tv_registration_id"] == old_registration_id
+    listed = harness.client.get("/api/v1/tv/reservations", headers=READ).json()["items"]
+    assert listed[0]["muse_created"] is False
+    assert harness.client.post(
+        "/api/v1/proposals", headers=PROP,
+        json={"tv_delete": {"reservation_id": own["id"]}},
+    ).status_code == 403
+
+
 def test_tv_update_delete_refused_for_non_own(harness):
     harness.seed_row()
     for body in ({"tv_update": {"reservation_id": "recording.5", "repeat": "mon"}},
@@ -289,7 +325,8 @@ def test_tv_pending_non_own_proposals_do_not_execute(harness):
     for kind, payload in (("tv_update", {**base, "changes": {"repeat": "mon", "quality": None}}),
                           ("tv_delete", base)):
         row = store.create_proposal(kind, payload, "hash-" + kind, None, snapshot, [],
-                                    harness.bridge.clock())
+                                    harness.bridge.clock(),
+                                    tv_registration_id=harness.service.registration_id)
         r = approve(harness.client, row)
         assert r.status_code == 403 and "not created by Muse" in r.json()["detail"], r.text
         after = harness.client.get(f"/api/v1/proposals/{row['id']}", headers=PROP).json()
@@ -409,22 +446,71 @@ def test_storage_falls_back_to_1_0(harness, tv):
     assert body["supported"] is False and body["free_mb"] is None
 
 
+def test_legacy_tv_change_proposal_without_binding_stays_pending(harness):
+    own = harness.make_own()
+    snapshot = harness.client.get("/api/v1/tv/reservations", headers=READ).json()["items"][0]
+    legacy = harness.bridge.store.create_proposal(
+        "tv_delete",
+        {"target": "tv", "reservation_id": own["id"]},
+        "legacy-hash",
+        None,
+        snapshot,
+        [],
+        harness.bridge.clock(),
+    )
+    result = approve(harness.client, legacy)
+    assert result.status_code == 409 and "registration changed" in result.json()["detail"]
+    assert harness.tv.schedule_rows[0]["id"] == own["id"]
+    assert harness.requests("deleteSchedule") == []
+
+
 def test_tv_ledger_matching_fails_closed(harness):
     own = harness.make_own()
     store = harness.bridge.store
+    registration_id = harness.service.registration_id
     row = dict(own)
-    assert list(store.muse_tv_owned([row])) == [own["id"]]
+    assert list(store.muse_tv_owned([row], registration_id)) == [own["id"]]
     # a duplicated id claims neither row
-    assert store.muse_tv_owned([row, dict(row)]) == {}
+    assert store.muse_tv_owned([row, dict(row)], registration_id) == {}
     # the id reused for another channel/programme is not Muse's
-    assert store.muse_tv_owned([dict(row, uri="tv:isdbt?trip=1.2.1025&srvName=x")]) == {}
-    assert store.muse_tv_owned([dict(row, event_id="99999")]) == {}
-    assert store.muse_tv_owned([dict(row, event_id=None)]) == {}
+    assert store.muse_tv_owned([dict(row, uri="tv:isdbt?trip=1.2.1025&srvName=x")], registration_id) == {}
+    assert store.muse_tv_owned([dict(row, event_id="99999")], registration_id) == {}
+    assert store.muse_tv_owned([dict(row, event_id=None)], registration_id) == {}
     # a programme-tracking row may drift in title and start
     drifted = dict(row, title="題名が変わった", start="2026-09-14T05:30:00+09:00")
-    assert list(store.muse_tv_owned([drifted])) == [own["id"]]
+    assert list(store.muse_tv_owned([drifted], registration_id)) == [own["id"]]
     # no id-less adoption: the same programme under a new id is not Muse's
-    assert store.muse_tv_owned([dict(row, id="recording.99")]) == {}
+    assert store.muse_tv_owned([dict(row, id="recording.99")], registration_id) == {}
+    assert store.muse_tv_owned([row], "different-registration") == {}
+
+
+def test_old_database_adds_registration_binding_columns(tmp_path):
+    path = str(tmp_path / "old.sqlite3")
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE proposals (
+          id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+          payload TEXT NOT NULL, payload_hash TEXT NOT NULL, conflict_report TEXT, target_snapshot TEXT,
+          warnings TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+          decided_by TEXT, decided_at TEXT, result TEXT);
+        CREATE TABLE muse_tv_reservations (
+          reservation_id TEXT PRIMARY KEY, uri TEXT NOT NULL, event_id TEXT, title TEXT,
+          start TEXT NOT NULL, source_proposal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO muse_tv_reservations VALUES
+          ('recording.1', 'tv:isdbt?trip=1.2.1024', '14792', 'old', '2026-09-14T05:00:00+09:00',
+           'old-proposal', '2026-09-14T04:00:00+09:00', '2026-09-14T04:00:00+09:00');
+    """)
+    db.close()
+    store = Store(path)
+    assert "tv_registration_id" in {
+        row["name"] for row in store.db.execute("PRAGMA table_info(proposals)")}
+    assert "tv_registration_id" in {
+        row["name"] for row in store.db.execute("PRAGMA table_info(muse_tv_reservations)")}
+    old_entry = store.muse_tv_ledger_entry("recording.1")
+    assert old_entry["tv_registration_id"] is None
+    old_row = {"id": "recording.1", "uri": old_entry["uri"], "event_id": old_entry["event_id"],
+               "title": old_entry["title"], "start": old_entry["start"]}
+    assert store.muse_tv_owned([old_row], "new-registration") == {}
 
 
 def test_create_app_wires_one_tv_service(tmp_path, monkeypatch):

@@ -14,6 +14,8 @@ package's client. Update/delete may target only reservations Muse itself
 inserted through an approved tv_create, recorded in the store's TV ledger
 (``store/tv_ledger.py``, its own table); everything else on the television is
 view-only, enforced server-side at proposal creation and again at approval.
+The ledger entries and pending TV proposals are bound to a unique registration
+generation, so re-pairing another television cannot transfer that authority.
 Measured shapes: create is addSchedule 1.1 with the programme id (1.0 by its
 times without one; 1.2 is only a held row's repeat change), the channel uri is
 the television's own station-list spelling, delete is deleteSchedule 1.0 with

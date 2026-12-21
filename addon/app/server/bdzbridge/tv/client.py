@@ -32,6 +32,7 @@ import json
 import os
 import re
 import tempfile
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -126,6 +127,7 @@ class TVCredentials:
     cookie_max_age: float | None = None
     model: str | None = None
     needs_reregistration: bool = False
+    registration_id: str | None = None
 
     def renewal_due(self, now: datetime) -> bool:
         """Past half the cookie's life, when a connect renews it (upstream's rule).
@@ -146,7 +148,8 @@ class TVCredentials:
         return {"host": self.host, "client_id": self.client_id, "cookie": self.cookie,
                 "cookie_received": self.cookie_received.isoformat() if self.cookie_received else None,
                 "cookie_max_age": self.cookie_max_age, "model": self.model,
-                "needs_reregistration": self.needs_reregistration}
+                "needs_reregistration": self.needs_reregistration,
+                "registration_id": self.registration_id}
 
     @classmethod
     def from_json(cls, data: Any) -> TVCredentials | None:
@@ -163,7 +166,9 @@ class TVCredentials:
                    cookie_received=received,
                    cookie_max_age=float(max_age) if isinstance(max_age, (int, float)) else None,
                    model=data.get("model") if isinstance(data.get("model"), str) else None,
-                   needs_reregistration=bool(data.get("needs_reregistration")))
+                   needs_reregistration=bool(data.get("needs_reregistration")),
+                   registration_id=data.get("registration_id")
+                   if isinstance(data.get("registration_id"), str) else None)
 
 
 class CredentialFile:
@@ -634,15 +639,22 @@ class ScalarTVClient:
             raise TVUnreadable("actRegister")
         return cookie
 
-    def _keep(self, cookie: tuple[str, float | None], client_id: str, model: str | None) -> TVCredentials:
+    def _keep(self, cookie: tuple[str, float | None], client_id: str, model: str | None,
+              registration_id: str | None = None) -> TVCredentials:
+        existing = self.store.load()
+        if registration_id is None and existing is not None \
+                and existing.host == self.host and existing.client_id == client_id:
+            registration_id = existing.registration_id
         credentials = TVCredentials(host=self.host, client_id=client_id, cookie=cookie[0],
                                     cookie_received=self._now(), cookie_max_age=cookie[1],
-                                    model=model, needs_reregistration=False)
+                                    model=model, needs_reregistration=False,
+                                    registration_id=registration_id or uuid.uuid4().hex)
         self.store.save(credentials)
         return credentials
 
     async def register(self, client_id: str, pin: str | None,
-                       model: str | None = None) -> TVCredentials | None:
+                       model: str | None = None,
+                       registration_id: str | None = None) -> TVCredentials | None:
         """Register (or renew) under ``client_id``: the saved credentials, or None
         when the television wants its PIN shown/typed first."""
         cookie = await self._act_register(client_id, pin)
@@ -652,7 +664,7 @@ class ScalarTVClient:
         if kept_model is None:
             existing = self.store.load()
             kept_model = existing.model if existing and existing.host == self.host else None
-        return self._keep(cookie, client_id, kept_model)
+        return self._keep(cookie, client_id, kept_model, registration_id)
 
     async def renew(self) -> bool:
         """A fresh cookie for the stored registration, no PIN. False when there is

@@ -48,6 +48,7 @@ class _Pending:
     host: str
     client_id: str
     model: str | None
+    registration_id: str
 
 
 class TVPinRejected(TVError):
@@ -103,6 +104,16 @@ class TVService:
         credentials = self.credentials
         return bool(credentials and credentials.cookie)
 
+    @property
+    def registration_id(self) -> str | None:
+        credentials = self.credentials
+        if credentials is None or not credentials.cookie:
+            return None
+        if credentials.registration_id is None:
+            credentials.registration_id = uuid.uuid4().hex
+            self.store.save(credentials)
+        return credentials.registration_id
+
     @asynccontextmanager
     async def _client(self, host: str):
         client = ScalarTVClient(host, self.store, nickname=self.nickname,
@@ -122,6 +133,10 @@ class TVService:
     # -- registration (owner action, Ingress only at the router) --
 
     async def register_start(self, host: str) -> M.RegisterStartResponse:
+        async with self._write_lock:
+            return await self._register_start(host)
+
+    async def _register_start(self, host: str) -> M.RegisterStartResponse:
         """Ask the television to show its PIN, unless this client is already
         registered there (then actRegister answers with a cookie straight away).
 
@@ -154,16 +169,22 @@ class TVService:
             if saved is not None:
                 self._pending = None
                 return M.RegisterStartResponse(status="registered", host=host, model=model)
-            self._pending = _Pending(host=host, client_id=client_id, model=model)
+            self._pending = _Pending(host=host, client_id=client_id, model=model,
+                                     registration_id=uuid.uuid4().hex)
             return M.RegisterStartResponse(status="pin_needed", host=host, model=model)
 
     async def register_confirm(self, pin: str) -> M.RegisterConfirmResponse:
+        async with self._write_lock:
+            return await self._register_confirm(pin)
+
+    async def _register_confirm(self, pin: str) -> M.RegisterConfirmResponse:
         pending = self._pending
         if pending is None:
             raise TVNoPendingRegistration()
         async with self._client(pending.host) as client:
             try:
-                saved = await client.register(pending.client_id, pin=pin, model=pending.model)
+                saved = await client.register(pending.client_id, pin=pin, model=pending.model,
+                                              registration_id=pending.registration_id)
             except TVRpcError as e:
                 if e.code == 40005:
                     raise TVScreenOff() from None

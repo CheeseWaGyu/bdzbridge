@@ -26,17 +26,19 @@ def _row_out(row) -> dict:
 
 class ProposalsMixin:
     def create_proposal(self, kind: str, payload: dict, payload_hash: str, conflict_report: dict | None,
-                        target_snapshot: dict | None, warnings: list[str], now: datetime) -> dict:
+                        target_snapshot: dict | None, warnings: list[str], now: datetime,
+                        tv_registration_id: str | None = None) -> dict:
         pid = "p_" + secrets.token_hex(8)
         with self._lock, self.db:
             self.db.execute(
                 "INSERT INTO proposals (id, kind, status, payload, payload_hash, conflict_report,"
-                " target_snapshot, warnings, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+                " target_snapshot, warnings, created_at, expires_at, tv_registration_id)"
+                " VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (pid, kind, json.dumps(payload, ensure_ascii=False), payload_hash,
                  json.dumps(conflict_report, ensure_ascii=False) if conflict_report is not None else None,
                  json.dumps(target_snapshot, ensure_ascii=False) if target_snapshot is not None else None,
                  json.dumps(warnings, ensure_ascii=False),
-                 now.isoformat(), (now + PROPOSAL_TTL).isoformat()))
+                 now.isoformat(), (now + PROPOSAL_TTL).isoformat(), tv_registration_id))
         return self.get_proposal(pid, now)
 
     def get_proposal(self, pid: str, now: datetime) -> dict | None:
@@ -105,3 +107,13 @@ class ProposalsMixin:
                 " WHERE id=? AND status='approving'",
                 (json.dumps(conflict_report, ensure_ascii=False) if conflict_report is not None else None,
                  json.dumps(result, ensure_ascii=False), pid))
+
+    def bind_tv_proposal(self, pid: str, tv_registration_id: str) -> None:
+        """Bind an unbound TV create to the registration approving its first attempt."""
+        with self._lock, self.db:
+            cur = self.db.execute(
+                "UPDATE proposals SET tv_registration_id=? WHERE id=? AND status='approving'"
+                " AND tv_registration_id IS NULL",
+                (tv_registration_id, pid))
+            if cur.rowcount != 1:
+                raise RuntimeError("television proposal registration binding could not be recorded")

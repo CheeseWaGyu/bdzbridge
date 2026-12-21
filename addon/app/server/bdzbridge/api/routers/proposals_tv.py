@@ -91,9 +91,10 @@ def _dict(row: TVReservation, muse_created: bool = False) -> dict:
     return out
 
 
-def _dicts(b: Bridge, rows: list[TVReservation],
+def _dicts(b: Bridge, rows: list[TVReservation], tv_registration_id: str | None,
            judged_over: list[TVReservation] | None = None) -> list[dict]:
-    owned = b.store.muse_tv_owned([_dict(r) for r in (judged_over if judged_over is not None else rows)])
+    owned = b.store.muse_tv_owned(
+        [_dict(r) for r in (judged_over if judged_over is not None else rows)], tv_registration_id)
     return [_dict(r, muse_created=r.id in owned) for r in rows]
 
 
@@ -151,6 +152,8 @@ async def propose_tv_create(request: Request, b: Bridge, req: S.TvCreateProposal
     repeat_code = _repeat_code_or_refuse(repeat, start)
 
     warnings: list[str] = []
+    service = tv_service(request, b)
+    registration_id = service.registration_id
     title = req.title
     channel = next((c for c in b.store.channels("td", include_hidden=True)
                     if c["service_id"] == req.service_id), None)
@@ -171,7 +174,8 @@ async def propose_tv_create(request: Request, b: Bridge, req: S.TvCreateProposal
 
     report: dict
     try:
-        async with tv_service(request, b).session() as client:
+        async with service.session() as client:
+            registration_id = service.registration_id
             uri = await client.station_uri(req.service_id)
             if uri is None:
                 raise HTTPException(422, "the television's channel list has no such terrestrial station")
@@ -181,7 +185,8 @@ async def propose_tv_create(request: Request, b: Bridge, req: S.TvCreateProposal
                                 "重複のため、承認しても実行されません。")
             conflicts = await client.conflicts(
                 asking_body(uri, payload["title"], start, req.duration_sec, repeat_code))
-            report = {"ok": not conflicts, "conflicts": _dicts(b, conflicts, rows), "error": None}
+            report = {"ok": not conflicts,
+                      "conflicts": _dicts(b, conflicts, registration_id, rows), "error": None}
     except HTTPException:
         raise
     except TVError as e:
@@ -189,7 +194,8 @@ async def propose_tv_create(request: Request, b: Bridge, req: S.TvCreateProposal
         # the check is redone at approval, as with the recorder in standby
         report = {"ok": None, "conflicts": [], "error": e.explanation}
     return b.store.create_proposal("tv_create", payload, payload_hash("tv_create", payload, None),
-                                   report, None, warnings, b.clock())
+                                   report, None, warnings, b.clock(),
+                                   tv_registration_id=registration_id)
 
 
 async def propose_tv_change(request: Request, b: Bridge, kind: str,
@@ -197,8 +203,10 @@ async def propose_tv_change(request: Request, b: Bridge, kind: str,
     if kind == "tv_update":
         _quality_or_refuse(req.quality)
     try:
-        async with tv_service(request, b).session() as client:
+        service = tv_service(request, b)
+        async with service.session() as client:
             rows = (await client.reservations()).items
+            registration_id = service.registration_id
     except TVError as e:
         # ownership cannot be verified without the television's list, so no
         # proposal is made at all (documented in the module docstring)
@@ -209,7 +217,7 @@ async def propose_tv_change(request: Request, b: Bridge, kind: str,
     if len(same_id) > 1:
         raise HTTPException(409, "the television lists this reservation id more than once; refusing")
     row = same_id[0]
-    if row.id not in b.store.muse_tv_owned([_dict(r) for r in rows]):
+    if row.id not in b.store.muse_tv_owned([_dict(r) for r in rows], registration_id):
         raise HTTPException(403, NOT_OWN_TV)
     if why := _why_not_changing(row, b.clock()):
         raise HTTPException(409, why)
@@ -229,7 +237,8 @@ async def propose_tv_change(request: Request, b: Bridge, kind: str,
             payload["quality"] = req.quality
         payload["changes"] = {"repeat": req.repeat, "quality": req.quality}
     return b.store.create_proposal(kind, payload, payload_hash(kind, payload, snapshot),
-                                   None, snapshot, [], b.clock())
+                                   None, snapshot, [], b.clock(),
+                                   tv_registration_id=registration_id)
 
 
 # --- approval execution ----------------------------------------------------------
@@ -259,7 +268,10 @@ def _adopt(b: Bridge, row: dict, created: TVReservation) -> dict:
     """Ledger first, as with the recorder: Muse inserted this reservation even
     if recording the decision afterwards were to fail."""
     out = _dict(created, muse_created=True)
-    b.store.muse_tv_ledger_add(out, row["id"], b.clock())
+    registration_id = row.get("tv_registration_id")
+    if registration_id is None:
+        raise RuntimeError("television proposal has no registration binding")
+    b.store.muse_tv_ledger_add(out, row["id"], b.clock(), registration_id)
     return {"reservation": out}
 
 
@@ -272,7 +284,20 @@ async def execute_tv_create(request: Request, b: Bridge, row: dict) -> dict:
     marker = (row.get("result") or {}).get("tv_create_attempt")
     resent = marker is not None     # an earlier approval's add may already have arrived
     try:
-        async with tv_service(request, b).session() as client:
+        service = tv_service(request, b)
+        async with service.session() as client:
+            registration_id = service.registration_id
+            expected_registration_id = row.get("tv_registration_id")
+            if expected_registration_id is not None and expected_registration_id != registration_id:
+                _fail(b, row, 409, "the television registration changed since this proposal was made")
+            if expected_registration_id is None:
+                if marker is not None:
+                    _fail(b, row, 409, "an older television create attempt has no device binding; "
+                                       "make a fresh proposal")
+                if registration_id is None:
+                    _fail(b, row, 409, "the television registration could not be identified")
+                b.store.bind_tv_proposal(row["id"], registration_id)
+                row["tv_registration_id"] = registration_id
             uri = await client.station_uri(payload["service_id"])
             if uri is None:
                 _fail(b, row, 409, "the television's channel list has no such terrestrial station; "
@@ -294,14 +319,16 @@ async def execute_tv_create(request: Request, b: Bridge, row: dict) -> dict:
                 # a programme create may be resent: the television answers 41222
                 # to the same programme twice, so it cannot be made twice
             elif matches:
-                report = {"ok": False, "conflicts": _dicts(b, matches, rows), "error": None}
+                report = {"ok": False,
+                          "conflicts": _dicts(b, matches, registration_id, rows), "error": None}
                 _fail(b, row, 409, "the television already holds a reservation for this programme; "
                                    "it was not made by this proposal, so it is not adopted",
                       report=report)
             conflicts = await client.conflicts(
                 asking_body(uri, payload["title"], start, payload["duration_sec"], repeat_code))
             if conflicts:
-                report = {"ok": False, "conflicts": _dicts(b, conflicts, rows), "error": None}
+                report = {"ok": False,
+                          "conflicts": _dicts(b, conflicts, registration_id, rows), "error": None}
                 _fail(b, row, 409, "conflicts with existing television reservations; "
                                    "the proposal stays pending until it no longer conflicts",
                       report=report)
@@ -357,16 +384,23 @@ async def execute_tv_change(request: Request, b: Bridge, row: dict) -> dict:
     changes = payload.get("changes") or {}
     requested_code = None
     try:
-        async with tv_service(request, b).session() as client:
+        service = tv_service(request, b)
+        async with service.session() as client:
+            registration_id = service.registration_id
+            if row.get("tv_registration_id") is None \
+                    or row["tv_registration_id"] != registration_id:
+                _fail(b, row, 409, "the television registration changed since this proposal was made; "
+                                   "make a fresh proposal")
             rows = (await client.reservations()).items
             same_id = [r for r in rows if r.id == payload["reservation_id"]]
             if not same_id:
                 if kind == "tv_delete" and (row.get("result") or {}).get("tv_delete_attempt") \
-                        and b.store.muse_tv_ledger_entry(payload["reservation_id"]) is not None:
+                        and (entry := b.store.muse_tv_ledger_entry(payload["reservation_id"])) is not None \
+                        and entry["tv_registration_id"] == registration_id:
                     # an earlier approval's delete arrived but its answer was
                     # lost; the row is gone and it was Muse's own, so this
                     # proposal is what removed it
-                    b.store.muse_tv_ledger_remove(payload["reservation_id"])
+                    b.store.muse_tv_ledger_remove(payload["reservation_id"], registration_id)
                     return {"deleted": {**snapshot, "muse_created": True}}
                 _fail(b, row, 409, "television reservation no longer exists; "
                                    "the proposal stays pending until it expires")
@@ -394,7 +428,8 @@ async def execute_tv_change(request: Request, b: Bridge, row: dict) -> dict:
                 _fail(b, row, 409, f"television reservation changed since the proposal "
                                    f"({', '.join(changed)}); ask for a fresh proposal",
                       changed=changed)
-            entry = b.store.muse_tv_owned([_dict(r) for r in rows]).get(current.id)
+            entry = b.store.muse_tv_owned(
+                [_dict(r) for r in rows], registration_id).get(current.id)
             if entry is None:
                 _fail(b, row, 403, NOT_OWN_TV + "; the proposal stays pending until it expires")
             if why := _why_not_changing(current, b.clock()):
@@ -420,7 +455,7 @@ async def execute_tv_change(request: Request, b: Bridge, row: dict) -> dict:
                        and r.event_id == current.event_id for r in after):
                     _fail(b, row, 409, "the television accepted the delete but still lists "
                                        "the reservation; the proposal stays pending")
-                b.store.muse_tv_ledger_remove(entry["reservation_id"])
+                b.store.muse_tv_ledger_remove(entry["reservation_id"], registration_id)
                 return {"deleted": deleted}
             # tv_update: only the repeat can move; quality DR is already satisfied
             if changes.get("quality") is not None and current.quality not in (None, "DR"):
@@ -441,7 +476,7 @@ async def execute_tv_change(request: Request, b: Bridge, row: dict) -> dict:
                 if (final.repeat_type or "1") != requested_code:
                     _fail(b, row, 502, "the television did not apply the repeat change")
             out = _dict(final, muse_created=True)
-            b.store.muse_tv_ledger_refresh(entry["reservation_id"], out, b.clock())
+            b.store.muse_tv_ledger_refresh(entry["reservation_id"], out, b.clock(), registration_id)
             return {"reservation": out}
     except HTTPException:
         raise
