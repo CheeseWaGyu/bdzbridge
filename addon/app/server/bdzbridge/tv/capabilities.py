@@ -8,7 +8,7 @@ Reads alone: nothing is made, changed or lit, and nothing of what the rows say i
 in the report -- only field names with their types, row counts, the *forms* of
 start times and uris (digits masked, parameter values dropped), and the values of
 fields that take only a few short words, sanitised. No programme title, station
-name, MAC address, cookie or client id can appear.
+name, MAC address, cookie, client id or configured TV address can appear.
 """
 from __future__ import annotations
 
@@ -255,6 +255,6 @@ async def probe(client: ScalarTVClient, *, registered: bool) -> M.TVCapabilities
             services.append(M.TVServiceCapabilities(name=name, failure=_failure(e)))
 
     return M.TVCapabilities(
-        host=client.host, registered=registered, model=model, interface_version=interface_version,
+        registered=registered, model=model, interface_version=interface_version,
         power=power, recording_status=recording, wake_on_lan=wake, services=services,
         trials=await _trials(client) if registered else None)

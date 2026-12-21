@@ -92,6 +92,9 @@ def make_router(service: TVService | None = None) -> APIRouter:
     async def tv_register_start(request: Request, req: M.RegisterStartRequest,
                                 user: str = Depends(ingress_auth)):
         check_csrf(request, user, req.csrf_token)
+        if not req.accept_plaintext_http_risk:
+            raise HTTPException(
+                400, "テレビとの通信は暗号化されない HTTP です。リスクを確認して同意してください")
         try:
             return await svc(request).register_start(req.host)
         except TVError as e:

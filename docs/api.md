@@ -971,6 +971,7 @@ the way GET /proposals/approval-session does for approval.
 ### RegisterStartRequest
 
 - `host`: string — television hostname or IP, optionally with :port; no URL scheme or path
+- `accept_plaintext_http_risk`: boolean （省略可、既定 `false`） — must be true to start registration; acknowledge the television API uses unencrypted HTTP
 - `csrf_token`: string — from GET /api/v1/tv/status (Ingress session), as with proposal approval
 
 ### RegisterStartResponse
@@ -992,7 +993,6 @@ the way GET /proposals/approval-session does for approval.
 
 ### TVCapabilities
 
-- `host`: string
 - `registered`: boolean
 - `model`: string | null （省略可）
 - `interface_version`: string | null （省略可）

@@ -19,9 +19,9 @@ a new id:
   reservation (event_id present) identity agreement is broadcasting +
   service_id + event_id; title and start may drift when the broadcast moves,
   and the recorder follows it. For a time-based reservation (no event_id)
-  broadcasting + service_id must agree and at least one of title/start must
-  still match, so a direct edit of one of them does not orphan the entry,
-  while an id reused by an unrelated reservation (both differ) is refused.
+  broadcasting + service_id + title + start must all agree. This fails closed
+  if a time-based reservation was edited outside Muse, rather than mistaking
+  a reused id that happens to retain only one field for Muse's reservation.
 - Id matches but identity materially differs (a different programme now
   holds the id): not Muse's. The entry stays available to match its own
   reservation under a new id.
@@ -74,7 +74,7 @@ def _identity_agrees(entry: dict, identity: dict, *, full: bool) -> bool:
     if full:
         return entry["title"] == identity["title"] and entry["start"] == identity["start"]
     if identity["event_id"] is None:
-        return entry["title"] == identity["title"] or entry["start"] == identity["start"]
+        return entry["title"] == identity["title"] and entry["start"] == identity["start"]
     return True
 
 

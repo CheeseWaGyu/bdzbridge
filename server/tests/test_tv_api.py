@@ -196,7 +196,7 @@ class Harness:
     def register(self):
         csrf = self.csrf()
         r = self.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                             json={"host": HOST, "csrf_token": csrf})
+                             json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
         assert r.status_code == 200 and r.json()["status"] == "pin_needed", r.text
         r = self.client.post("/api/v1/tv/register/confirm", headers=INGRESS,
                              json={"pin": self.tv.pin, "csrf_token": csrf})
@@ -238,13 +238,24 @@ def test_registration_flow_and_cookie_kept_server_side(harness):
     assert base64.b64decode(registers[1]["headers"]["authorization"][6:]) == b":1234"
 
 
+def test_registration_requires_plaintext_http_risk_acknowledgement(harness):
+    csrf = harness.csrf()
+    r = harness.client.post(
+        "/api/v1/tv/register/start", headers=INGRESS,
+        json={"host": HOST, "csrf_token": csrf},
+    )
+    assert r.status_code == 400
+    assert "暗号化されない HTTP" in r.json()["detail"]
+    assert harness.tv.requests == []
+
+
 def test_wrong_pin_can_be_retried_and_confirm_needs_start(harness):
     csrf = harness.csrf()
     r = harness.client.post("/api/v1/tv/register/confirm", headers=INGRESS,
                             json={"pin": "1234", "csrf_token": csrf})
     assert r.status_code == 409
     harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                        json={"host": HOST, "csrf_token": csrf})
+                        json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
     r = harness.client.post("/api/v1/tv/register/confirm", headers=INGRESS,
                             json={"pin": "9999", "csrf_token": csrf})
     assert r.status_code == 422
@@ -260,7 +271,7 @@ def test_wrong_pin_can_be_retried_and_confirm_needs_start(harness):
 def test_registration_is_ingress_only_with_csrf(harness):
     for headers in (FULL, READ, PROP, {**PROP, **INGRESS}, {**FULL, **INGRESS}, {}):
         r = harness.client.post("/api/v1/tv/register/start", headers=headers,
-                                json={"host": HOST, "csrf_token": "x"})
+                                json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": "x"})
         assert r.status_code == 403, (headers, r.text)
         r = harness.client.post("/api/v1/tv/register/confirm", headers=headers,
                                 json={"pin": "1234", "csrf_token": "x"})
@@ -269,7 +280,7 @@ def test_registration_is_ingress_only_with_csrf(harness):
     # Ingress without / with a wrong CSRF token is refused too
     for csrf in ("", "wrong"):
         r = harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                                json={"host": HOST, "csrf_token": csrf})
+                                json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
         assert r.status_code == 403
     assert not [q for q in harness.tv.requests if q["method"] == "actRegister"]
 
@@ -328,6 +339,8 @@ def test_capabilities_contain_no_titles_or_secrets(harness):
         assert r.status_code == 200, r.text
         for secret in (SECRET_TITLE, SECRET_STATION, SECRET_MAC, "SECRET-COOKIE", saved["client_id"]):
             assert secret not in r.text, secret
+        assert HOST not in r.text
+        assert "host" not in r.json()
     assert harness.client.get("/api/v1/tv/capabilities", headers=PROP).status_code == 403
     body = harness.client.get("/api/v1/tv/capabilities", headers=READ).json()
     assert body["model"] == "KJ-49X8500C" and body["registered"] is True
@@ -347,7 +360,7 @@ def test_capabilities_contain_no_titles_or_secrets(harness):
 def test_capabilities_before_registration_has_no_trials(harness):
     csrf = harness.csrf()
     harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                        json={"host": HOST, "csrf_token": csrf})
+                        json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
     body = harness.client.get("/api/v1/tv/capabilities", headers=READ).json()
     assert body["registered"] is False and body["trials"] is None
     assert body["services"] and SECRET_TITLE not in json.dumps(body)
@@ -438,16 +451,16 @@ def test_standby_and_non_television_and_bad_host(harness, tv):
     csrf = harness.csrf()
     tv.power = "standby"
     r = harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                            json={"host": HOST, "csrf_token": csrf})
+                            json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
     assert r.status_code == 409 and "画面が消えている" in r.json()["detail"]
     tv.power, tv.category = "active", "recorder"
     r = harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                            json={"host": HOST, "csrf_token": csrf})
+                            json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
     assert r.status_code == 422
     tv.category = "tv"
     for host in ("http://192.0.2.50/", "192.0.2.50/path", "user@192.0.2.50", "", "a b"):
         r = harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                                json={"host": host, "csrf_token": csrf})
+                                json={"host": host, "accept_plaintext_http_risk": True, "csrf_token": csrf})
         assert r.status_code == 422, host
 
 
@@ -456,7 +469,7 @@ def test_reregistering_same_television_needs_no_pin(harness, tv):
     tv.power = "standby"     # a registered client renews even in standby
     csrf = harness.csrf()
     r = harness.client.post("/api/v1/tv/register/start", headers=INGRESS,
-                            json={"host": HOST, "csrf_token": csrf})
+                            json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": csrf})
     assert r.status_code == 200 and r.json()["status"] == "registered"
 
 

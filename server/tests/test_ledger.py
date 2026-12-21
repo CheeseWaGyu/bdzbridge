@@ -135,11 +135,11 @@ def test_matching_two_entries_same_identity_is_ambiguous(tmp_path):
 def test_matching_time_based_reservation(tmp_path):
     own = res("0x1", title="手動予約", event_id=None)
     store = _store_with(tmp_path, own)
-    # a direct edit of title or start alone keeps it Muse's
-    assert set(store.muse_owned([res("0x1", title="手動予約（改）", event_id=None)])) == {"0x1"}
-    assert set(store.muse_owned(
-        [res("0x1", title="手動予約", start="2026-09-14T06:00:00+09:00", event_id=None)])) == {"0x1"}
-    # both changed: an unrelated reservation holding the id
+    # Without an event id, every identity field must agree; fail closed if the
+    # recorder reused the id or an external edit makes ownership ambiguous.
+    assert store.muse_owned([res("0x1", title="手動予約（改）", event_id=None)]) == {}
+    assert store.muse_owned(
+        [res("0x1", title="手動予約", start="2026-09-14T06:00:00+09:00", event_id=None)]) == {}
     stranger = res("0x1", title="他人の予約", start="2026-09-14T06:00:00+09:00", event_id=None)
     assert store.muse_owned([stranger]) == {}
     # renumbered time-based needs the full identity

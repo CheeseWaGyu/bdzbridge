@@ -9,6 +9,7 @@
   let phase = $state('loading') // loading | forbidden | ready | error
   let status = $state(null)
   let host = $state('')
+  let acceptPlaintextHttpRisk = $state(false)
   let pin = $state('')
   let pinNeeded = $state(false)
   let busy = $state(null) // refresh | start | confirm | capabilities
@@ -59,7 +60,11 @@
     try {
       const res = await ingressApi('/tv/register/start', {
         method: 'POST',
-        body: { host: target, csrf_token: status.csrf_token },
+        body: {
+          host: target,
+          accept_plaintext_http_risk: acceptPlaintextHttpRisk,
+          csrf_token: status.csrf_token,
+        },
       })
       if (res.status === 'pin_needed') {
         pinNeeded = true
@@ -94,8 +99,7 @@
     } finally { busy = null }
   }
 
-  // The capability report holds kinds and counts only -- no programme or station titles --
-  // so it is safe to copy and paste as-is.
+  // The capability report contains no programme, station, or network address details.
   async function loadCapabilities() {
     busy = 'capabilities'; error = ''; copied = false
     try {
@@ -143,10 +147,12 @@
   <div class="card">
     <div class="title">{status.registered && !status.needs_reregistration ? '登録し直す' : 'テレビに登録する'}</div>
     <p class="muted">テレビの電源を入れて放送を映した状態で、ホスト名かIPアドレスを送ると、テレビの画面に4桁のPINが表示されます。</p>
+    <p class="warn">テレビとの通信は暗号化されないHTTPです。同じネットワーク上で通信を監視できる人に、PINや登録情報を盗み見られるおそれがあります。信頼できる家庭内ネットワークでのみ登録し、可能であればテレビとHome Assistantを他の端末から分離してください。</p>
+    <label class="muted"><input type="checkbox" bind:checked={acceptPlaintextHttpRisk} /> 暗号化されない通信のリスクを理解し、このネットワークで登録します</label>
     <form onsubmit={start}>
       <label class="muted" for="tv-host">テレビのホスト名 / IPアドレス</label>
       <input id="tv-host" class="text" type="text" bind:value={host} placeholder="192.168.1.10" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <button class="btn" disabled={busy !== null}>{busy === 'start' ? '送信中…' : 'PINを表示する'}</button>
+      <button class="btn" disabled={busy !== null || !acceptPlaintextHttpRisk}>{busy === 'start' ? '送信中…' : 'PINを表示する'}</button>
     </form>
     {#if pinNeeded}
       <form onsubmit={confirm}>
@@ -159,7 +165,7 @@
   </div>
   <div class="card">
     <div class="title">機能レポート</div>
-    <p class="muted">テレビが持つ機能と、読み取りの試行結果です。番組名や局名は含まれないので、そのまま貼り付けて共有できます。</p>
+    <p class="muted">テレビが持つ機能と、読み取りの試行結果です。番組名・局名・テレビのアドレスは含まれないので、そのまま貼り付けて共有できます。</p>
     <button class="btn ghost" disabled={busy !== null} onclick={loadCapabilities}>{busy === 'capabilities' ? '取得中…' : '機能レポートを取得'}</button>
     {#if capabilities}
       <textarea class="report" readonly rows="14" bind:this={reportEl} value={capabilities}></textarea>

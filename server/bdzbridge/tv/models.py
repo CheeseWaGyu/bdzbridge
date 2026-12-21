@@ -17,6 +17,9 @@ from pydantic import BaseModel, Field
 
 class RegisterStartRequest(BaseModel):
     host: str = Field(description="television hostname or IP, optionally with :port; no URL scheme or path")
+    accept_plaintext_http_risk: bool = Field(
+        default=False,
+        description="must be true to start registration; acknowledge the television API uses unencrypted HTTP")
     csrf_token: str = Field(description="from GET /api/v1/tv/status (Ingress session), as with proposal approval")
 
 
@@ -150,7 +153,6 @@ class TVTrial(BaseModel):
 
 
 class TVCapabilities(BaseModel):
-    host: str
     registered: bool
     model: str | None = None
     interface_version: str | None = None

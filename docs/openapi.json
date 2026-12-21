@@ -4253,6 +4253,12 @@
       "title": "Host",
       "description": "television hostname or IP, optionally with :port; no URL scheme or path"
      },
+     "accept_plaintext_http_risk": {
+      "type": "boolean",
+      "title": "Accept Plaintext Http Risk",
+      "description": "must be true to start registration; acknowledge the television API uses unencrypted HTTP",
+      "default": false
+     },
      "csrf_token": {
       "type": "string",
       "title": "Csrf Token",
@@ -4982,10 +4988,6 @@
    },
    "TVCapabilities": {
     "properties": {
-     "host": {
-      "type": "string",
-      "title": "Host"
-     },
      "registered": {
       "type": "boolean",
       "title": "Registered"
@@ -5071,7 +5073,6 @@
     },
     "type": "object",
     "required": [
-     "host",
      "registered"
     ],
     "title": "TVCapabilities"
