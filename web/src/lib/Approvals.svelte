@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { apiDetailText, diskLabel, fmtDateTime, fmtSpan, ingressApi, sortProposals } from '../api.js'
+  import { apiDetailText, diskLabel, fmtDateTime, fmtSpan, ingressApi, proposalKindLabel, proposalResultText, sortProposals } from '../api.js'
   import { app, loadReservations, toast } from '../store.svelte.js'
 
   // Approving a proposal is the one thing the Bearer token must not do: these calls carry no
@@ -12,7 +12,6 @@
   let message = $state('')
   let error = $state('')
 
-  const KIND = { create: '新規予約', update: '予約変更' }
   const STATUS = { pending: '承認待ち', approved: '承認済み', rejected: '却下', executed: '実行済み', failed: '失敗', expired: '期限切れ' }
   const qualityLabel = (q) => app.defaults?.qualities?.[q] ?? q
   const repeatLabel = (r) => app.defaults?.repeats?.[r] ?? r
@@ -43,12 +42,21 @@
   }
 
   const titleOf = (p) => p.payload?.title ?? p.target_snapshot?.title ?? '(タイトルなし)'
+  // The reservation a delete proposal would remove, as the snapshot holds it.
+  const targetLine = (t) => [channelOf(t), t.repeat_label ?? repeatLabel(t.repeat), t.quality_label ?? qualityLabel(t.quality),
+    t.destination ? '録画先 ' + diskLabel(t.destination, app.status) : ''].filter(Boolean).join(' · ')
   function summary(p) {
-    const lines = [`${KIND[p.kind] ?? p.kind}: ${titleOf(p)}`]
+    const lines = [`${proposalKindLabel(p.kind)}: ${titleOf(p)}`]
     if (p.kind === 'create') lines.push(spanOf(p.payload.start, p.payload.duration_sec), channelOf(p.payload))
+    if (p.kind === 'delete') {
+      const t = p.target_snapshot
+      if (t) lines.push(spanOf(t.start, t.duration_sec), targetLine(t))
+      else lines.push(`予約ID ${p.payload.reservation_id}`)
+      lines.push('承認するとこの予約が削除されます。')
+    }
     for (const d of diffs(p)) lines.push(`${d.label}: ${d.before} → ${d.after}`)
     if (p.conflict_report?.conflicts?.length) lines.push(`重複する予約が ${p.conflict_report.conflicts.length} 件あります。`)
-    return lines.join('\n')
+    return lines.filter(Boolean).join('\n')
   }
 
   // The fields an update would change, before → after; a null in the payload changes nothing.
@@ -68,7 +76,9 @@
   }
 
   async function decide(p, verb) {
-    if (verb === 'approve' && !window.confirm(`この提案を承認して実行しますか？\n\n${summary(p)}`)) return
+    if (verb === 'approve' && !window.confirm(p.kind === 'delete'
+      ? `この予約削除の提案を承認しますか？承認すると予約が削除されます。\n\n${summary(p)}`
+      : `この提案を承認して実行しますか？\n\n${summary(p)}`)) return
     let reason
     if (verb === 'reject') {
       reason = window.prompt(`この提案を却下します。理由があれば入力してください（空欄可）。\n\n${summary(p)}`)
@@ -80,7 +90,7 @@
         method: 'POST',
         body: { payload_hash: p.payload_hash, csrf_token: session.csrf_token, ...(reason ? { reason } : {}) },
       })
-      message = verb === 'approve' ? '承認して実行しました' : '却下しました'
+      message = verb === 'reject' ? '却下しました' : p.kind === 'delete' ? '承認して予約を削除しました' : '承認して実行しました'
       toast(message)
       if (verb === 'approve') loadReservations().catch(() => {})
     } catch (e) {
@@ -112,16 +122,25 @@
   {#if error}<p class="error" style="white-space: pre-line">{error}</p>{/if}
   {#if proposals.length === 0}<div class="list"><p class="empty">提案はありません</p></div>{/if}
   {#each proposals as p (p.id)}
-    <div class="card" class:dim={p.status !== 'pending'}>
+    <div class="card" class:dim={p.status !== 'pending'} class:delete={p.kind === 'delete'}>
       <div class="row" style="justify-content: space-between; align-items: flex-start">
         <span>
           {#if p.status === 'pending'}<span class="mark" style="background:#ff9500">承認待ち</span>{:else}<span class="mark dim">{STATUS[p.status] ?? p.status}</span>{/if}
-          <span class="title">{KIND[p.kind] ?? p.kind}：{titleOf(p)}</span>
+          {#if p.kind === 'delete'}<span class="mark">予約削除</span>{/if}
+          <span class="title">{proposalKindLabel(p.kind)}：{titleOf(p)}</span>
         </span>
       </div>
       {#if p.kind === 'create'}
         <div class="sub">{spanOf(p.payload.start, p.payload.duration_sec)}</div>
         <div class="sub">{channelOf(p.payload)} · {repeatLabel(p.payload.repeat)} · {qualityLabel(p.payload.quality)} · 録画先 {diskLabel(p.payload.destination, app.status)}</div>
+      {:else if p.kind === 'delete'}
+        {#if p.target_snapshot}
+          <div class="sub">{spanOf(p.target_snapshot.start, p.target_snapshot.duration_sec)}</div>
+          <div class="sub">{targetLine(p.target_snapshot)}</div>
+        {:else}
+          <div class="sub">予約ID {p.payload.reservation_id}</div>
+        {/if}
+        {#if p.status === 'pending'}<div class="warn danger"><b>承認するとこの予約が削除されます。</b></div>{/if}
       {:else if p.target_snapshot}
         <div class="sub">現在：{p.target_snapshot.service_name ?? ''} {p.target_snapshot.start ? fmtSpan(p.target_snapshot.start, p.target_snapshot.end ?? endOf(p.target_snapshot.start, p.target_snapshot.duration_sec)) : ''} · {p.target_snapshot.repeat_label ?? repeatLabel(p.target_snapshot.repeat)} · {p.target_snapshot.quality_label ?? qualityLabel(p.target_snapshot.quality)}{p.target_snapshot.destination ? ' · 録画先 ' + diskLabel(p.target_snapshot.destination, app.status) : ''}</div>
         {#each diffs(p) as d (d.label)}<div class="diff"><span class="muted">{d.label}</span> {d.before} <span class="muted">→</span> <b>{d.after}</b></div>{/each}
@@ -144,11 +163,10 @@
       {/if}
       {#each p.warnings ?? [] as w}<div class="warn">{w}</div>{/each}
       <div class="sub">作成 {fmtDateTime(p.created_at)} · 期限 {fmtDateTime(p.expires_at)}{#if p.decided_by} · {STATUS[p.status] ?? p.status}：{p.decided_by}{p.decided_at ? '（' + fmtDateTime(p.decided_at) + '）' : ''}{/if}</div>
-      {#if p.result?.reservation}<div class="sub">実行結果：{p.result.reservation.title} {p.result.reservation.start ? fmtDateTime(p.result.reservation.start) : ''}</div>
-      {:else if p.result?.message || p.result?.error}<div class="sub">{p.result.message ?? p.result.error}</div>{/if}
+      {#if proposalResultText(p)}<div class="sub">{proposalResultText(p)}</div>{/if}
       {#if p.status === 'pending'}
         <div class="actions">
-          <button class="btn" disabled={busyId !== null} onclick={() => decide(p, 'approve')}>{busyId === p.id ? '実行中…' : '承認して実行'}</button>
+          <button class="btn" class:danger={p.kind === 'delete'} disabled={busyId !== null} onclick={() => decide(p, 'approve')}>{busyId === p.id ? '実行中…' : p.kind === 'delete' ? '承認して削除' : '承認して実行'}</button>
           <button class="btn ghost" disabled={busyId !== null} onclick={() => decide(p, 'reject')}>却下</button>
         </div>
       {/if}
@@ -162,6 +180,8 @@
   .dim { opacity: .65; }
   .diff { font-size: 13.5px; margin-top: 4px; }
   .warn { background: color-mix(in srgb, #ff9500 14%, var(--card)); border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 13px; }
+  .warn.danger { background: color-mix(in srgb, var(--danger) 14%, var(--card)); }
+  .card.delete { box-shadow: inset 3px 0 0 var(--danger); }
   .notice { color: var(--accent); font-size: 13px; }
   .actions { display: flex; gap: 10px; }
   .actions .btn { flex: 1; }

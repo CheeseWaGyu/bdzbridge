@@ -35,7 +35,11 @@ def program_out(p: ProgramRow, compact: bool = False) -> S.Program:
                      ref_service_id=p.ref_service_id, ref_event_id=p.ref_event_id)
 
 
-def reservation_out(r: XReservation, store: Store | None = None) -> S.Reservation:
+def reservation_out(r: XReservation, store: Store | None = None,
+                    muse_created: bool | None = None) -> S.Reservation:
+    """`muse_created` left out is decided from the ledger by id + identity alone;
+    a caller holding the whole reservation list passes the list-aware verdict
+    (`Store.muse_owned`), which can also follow a renumbered id."""
     bt = codes.BROADCASTING_BY_CODE.get(r.broadcasting_type, str(r.broadcasting_type))
     repeat = codes.REPEAT_BY_CODE.get(r.repeat_code, r.repeat_code)
     quality = codes.QUALITY_BY_CODE.get(r.quality_code, str(r.quality_code))
@@ -47,6 +51,10 @@ def reservation_out(r: XReservation, store: Store | None = None) -> S.Reservatio
             genres = _genres(p.genres)
     if not genres:
         genres = _genres_from_code(r.genre_code)
+    if muse_created is None:
+        muse_created = store is not None and store.muse_owns(
+            {"id": r.id, "title": r.title, "start": r.start, "broadcasting": bt,
+             "service_id": r.service_id, "event_id": r.event_id})
     return S.Reservation(id=r.id, title=r.title, start=r.start, end=r.start + timedelta(seconds=r.duration_sec),
                          duration_sec=r.duration_sec, broadcasting=bt, service_id=r.service_id, service_name=name,
                          event_id=r.event_id, tracks_program=r.event_id is not None, repeat=repeat,
@@ -54,7 +62,7 @@ def reservation_out(r: XReservation, store: Store | None = None) -> S.Reservatio
                          quality_label=codes.QUALITY_LABEL.get(quality, quality), recording=r.recording,
                          conflict=r.conflict, destination=r.destination, size_mb=r.size_mb,
                          creator=r.creator, created_by_app=r.creator == "2200", created_by_recorder=r.creator == "1100",
-                         genres=genres)
+                         muse_created=muse_created, genres=genres)
 
 
 def usb_out(disk: Disk | None, answered: bool) -> S.UsbDisk | None:

@@ -24,7 +24,8 @@ router = APIRouter(prefix="/api/v1", tags=["reservations"], dependencies=[Depend
 
 @router.get("/reservations", response_model=list[S.Reservation])
 async def reservations(request: Request):
-    """Every reservation on the recorder, with the programme's genres when the guide still has it."""
+    """Every reservation on the recorder, with the programme's genres when the guide still has it.
+    `muse_created` marks the ones Muse inserted through an approved proposal."""
     b = bridge_of(request)
     rec = b.require_recorder()
     try:
@@ -33,7 +34,12 @@ async def reservations(request: Request):
     except XsrsError as e:
         # Standby refuses control SOAP (UPnP -301): a clean 502 the client can show, not a 500.
         raise HTTPException(502, e.explanation)
-    return [reservation_out(r, b.store) for r in sorted(items, key=lambda r: r.start)]
+    # ownership is judged over the whole list, so a renumbered id is followed
+    # only when its identity is unambiguous (see store/ledger.py)
+    owned = b.store.muse_owned([reservation_out(r, b.store, muse_created=False).model_dump(mode="json")
+                                 for r in items])
+    return [reservation_out(r, b.store, muse_created=r.id in owned)
+            for r in sorted(items, key=lambda r: r.start)]
 
 def _check_weekday(repeat: str, start: datetime) -> None:
     """A weekly repeat (毎週(月) …) only makes sense on the programme's own weekday."""

@@ -15,7 +15,8 @@ from ..config import Settings
 DOCS = Path(__file__).resolve().parents[3] / "docs"
 TAG_TITLES = {
     "recorder": "レコーダー", "guide": "番組表", "reservations": "予約", "rules": "自動予約・通知・監視",
-    "titles": "録画", "jobs": "バックグラウンドジョブ",
+    "titles": "録画", "jobs": "バックグラウンドジョブ", "proposals": "予約提案（承認制）",
+    "tv": "テレビ（BRAVIA）",
 }
 
 

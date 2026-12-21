@@ -5,7 +5,7 @@ The proposer can never execute: approval refuses every bearer token, and a direc
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,6 +63,20 @@ def approve(client, proposal, headers=INGRESS, csrf=None, payload_hash=None):
                        json={"payload_hash": payload_hash or proposal["payload_hash"], "csrf_token": csrf})
 
 
+def make_own(client, body=CREATE):
+    """A reservation Muse inserted: proposed, then approved. Returns its serialized form."""
+    r = approve(client, propose(client, body))
+    assert r.status_code == 200, r.text
+    return r.json()["result"]["reservation"]
+
+
+def direct_create(client, body=None):
+    """A reservation made outside Muse's proposals (the full token, as the owner would)."""
+    r = client.post("/api/v1/reservations", headers=FULL, json=body or CREATE["create"])
+    assert r.status_code == 201, r.text
+    return r.json()["reservation"]
+
+
 def test_proposal_token_creates_and_reads_status(prop_client):
     p = propose(prop_client)
     assert p["status"] == "pending" and p["kind"] == "create"
@@ -105,7 +119,13 @@ def test_approve_executes_create(prop_client):
     body = r.json()
     assert body["status"] == "executed" and body["decided_by"] == "owner"
     assert body["result"]["reservation"]["destination"] == "USBHDD"
-    assert len(prop_client.get("/api/v1/reservations", headers=FULL).json()) == 1
+    assert body["result"]["reservation"]["muse_created"] is True
+    listed = prop_client.get("/api/v1/reservations", headers=FULL).json()
+    assert len(listed) == 1 and listed[0]["muse_created"] is True
+    # and the ledger recorded it as Muse's own
+    entries = prop_client.bridge.store.muse_ledger_entries()
+    assert [e["reservation_id"] for e in entries] == [listed[0]["id"]]
+    assert entries[0]["source_proposal_id"] == p["id"]
     # double approval is refused
     assert approve(prop_client, p).status_code == 409
 
@@ -145,8 +165,7 @@ def test_conflict_at_approval_stays_pending(prop_client):
 
 
 def test_update_proposal_and_changed_target(prop_client):
-    created = prop_client.post("/api/v1/reservations", headers=FULL, json=CREATE["create"]).json()
-    rid = created["reservation"]["id"]
+    rid = make_own(prop_client)["id"]
     p = propose(prop_client, {"update": {"quality": "SR"}, "reservation_id": rid})
     assert p["kind"] == "update" and p["target_snapshot"]["id"] == rid
     # the reservation changes on the recorder before approval
@@ -234,3 +253,148 @@ def test_reservations_list_standby_is_clean_502(prop_client):
     fx.list_reservations = asleep
     r = prop_client.get("/api/v1/reservations", headers=READ)
     assert r.status_code == 502
+
+
+# --- Muse may edit/delete only its own reservations (2026-12-21) ---
+
+def test_update_and_delete_proposals_refused_for_non_own(prop_client):
+    rid = direct_create(prop_client)["id"]
+    listed = prop_client.get("/api/v1/reservations", headers=FULL).json()
+    assert listed[0]["muse_created"] is False
+    for body in ({"update": {"quality": "SR"}, "reservation_id": rid},
+                 {"delete": True, "reservation_id": rid}):
+        r = prop_client.post("/api/v1/proposals", headers=PROP, json=body)
+        assert r.status_code == 403, r.text
+        assert "not created by Muse" in r.json()["detail"]
+    assert prop_client.get("/api/v1/proposals", headers=PROP).json() == []
+
+
+def test_delete_proposal_happy_path(prop_client):
+    own = make_own(prop_client)
+    p = propose(prop_client, {"delete": True, "reservation_id": own["id"]})
+    assert p["kind"] == "delete" and p["payload"] == {"reservation_id": own["id"]}
+    assert p["target_snapshot"]["id"] == own["id"] and p["target_snapshot"]["muse_created"] is True
+    # nothing deleted until approval
+    assert len(prop_client.get("/api/v1/reservations", headers=FULL).json()) == 1
+    r = approve(prop_client, p)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "executed" and body["decided_by"] == "owner"
+    deleted = body["result"]["deleted_reservation"]
+    assert deleted["id"] == own["id"] and deleted["title"] == own["title"]
+    assert deleted["muse_created"] is True
+    assert prop_client.get("/api/v1/reservations", headers=FULL).json() == []
+    assert prop_client.bridge.store.muse_ledger_entries() == []
+    # double approval is refused, as for every kind
+    assert approve(prop_client, p).status_code == 409
+
+
+def test_delete_proposal_reject_keeps_reservation(prop_client):
+    own = make_own(prop_client)
+    p = propose(prop_client, {"delete": True, "reservation_id": own["id"]})
+    csrf = session(prop_client)["csrf_token"]
+    r = prop_client.post(f"/api/v1/proposals/{p['id']}/reject", headers=INGRESS,
+                         json={"payload_hash": p["payload_hash"], "csrf_token": csrf})
+    assert r.status_code == 200 and r.json()["status"] == "rejected"
+    listed = prop_client.get("/api/v1/reservations", headers=FULL).json()
+    assert [x["id"] for x in listed] == [own["id"]] and listed[0]["muse_created"] is True
+    assert len(prop_client.bridge.store.muse_ledger_entries()) == 1
+
+
+def test_delete_changed_target_stays_pending(prop_client):
+    own = make_own(prop_client)
+    p = propose(prop_client, {"delete": True, "reservation_id": own["id"]})
+    assert prop_client.patch(f"/api/v1/reservations/{own['id']}", headers=FULL,
+                             json={"quality": "XR"}).status_code == 200
+    r = approve(prop_client, p)
+    assert r.status_code == 409 and "changed" in r.json()["detail"]
+    after = prop_client.get(f"/api/v1/proposals/{p['id']}", headers=PROP).json()
+    assert after["status"] == "pending" and after["result"]["changed"] == ["quality"]
+    assert len(prop_client.get("/api/v1/reservations", headers=FULL).json()) == 1
+    # a fresh proposal against the new state approves cleanly
+    p2 = propose(prop_client, {"delete": True, "reservation_id": own["id"]})
+    assert approve(prop_client, p2).status_code == 200
+    assert prop_client.get("/api/v1/reservations", headers=FULL).json() == []
+
+
+def test_delete_recording_and_ended_guards(prop_client):
+    own = make_own(prop_client)
+    fx = prop_client.bridge.recorder.xsrs
+    fx.reservations[0].recording = True
+    r = prop_client.post("/api/v1/proposals", headers=PROP,
+                         json={"delete": True, "reservation_id": own["id"]})
+    assert r.status_code == 409 and "録画中" in r.json()["detail"]
+    fx.reservations[0].recording = False
+    p = propose(prop_client, {"delete": True, "reservation_id": own["id"]})
+    fx.reservations[0].recording = True
+    r = approve(prop_client, p)
+    assert r.status_code == 409 and "録画中" in r.json()["detail"]
+    after = prop_client.get(f"/api/v1/proposals/{p['id']}", headers=PROP).json()
+    assert after["status"] == "pending" and "録画中" in after["result"]["error"]
+    assert len(fx.reservations) == 1
+    # once it has ended, approval is refused the same way
+    fx.reservations[0].recording = False
+    end = fx.reservations[0].start + timedelta(seconds=fx.reservations[0].duration_sec)
+    prop_client.bridge.clock = lambda: end
+    r = approve(prop_client, p)
+    assert r.status_code == 409 and "放送が終わった" in r.json()["detail"]
+    assert prop_client.get(f"/api/v1/proposals/{p['id']}", headers=PROP).json()["status"] == "pending"
+    assert len(fx.reservations) == 1
+
+
+def test_pending_non_own_proposals_do_not_execute_at_approval(prop_client):
+    """Proposals inserted before the ledger rule (or bypassing creation checks)
+    are re-checked at approval and stay pending with the attempt recorded."""
+    other = direct_create(prop_client)
+    store = prop_client.bridge.store
+    now = prop_client.bridge.clock()
+    snapshot = prop_client.get("/api/v1/reservations", headers=FULL).json()[0]
+    for kind, payload in (("update", {"reservation_id": other["id"], "quality": "SR"}),
+                          ("delete", {"reservation_id": other["id"]})):
+        row = store.create_proposal(kind, payload, "hash-" + kind, None, snapshot, [], now)
+        r = approve(prop_client, row)
+        assert r.status_code == 403, r.text
+        assert "not created by Muse" in r.json()["detail"]
+        after = prop_client.get(f"/api/v1/proposals/{row['id']}", headers=PROP).json()
+        assert after["status"] == "pending" and "not created by Muse" in after["result"]["error"]
+    listed = prop_client.get("/api/v1/reservations", headers=FULL).json()
+    assert len(listed) == 1 and listed[0]["quality"] == other["quality"]
+
+
+def test_muse_created_flag_and_renumbered_id(prop_client):
+    own = make_own(prop_client)
+    other = direct_create(prop_client, {"broadcasting": "td", "service_id": 1024, "event_id": 14793})
+    listed = {x["id"]: x for x in prop_client.get("/api/v1/reservations", headers=FULL).json()}
+    assert listed[own["id"]]["muse_created"] is True
+    assert listed[other["id"]]["muse_created"] is False
+    # the recorder renumbers Muse's reservation; its identity still claims it
+    fx = prop_client.bridge.recorder.xsrs
+    mine = next(r for r in fx.reservations if r.id == own["id"])
+    mine.id = "0x0000000012345678"
+    listed = {x["id"]: x for x in prop_client.get("/api/v1/reservations", headers=FULL).json()}
+    assert listed[mine.id]["muse_created"] is True
+    # an update proposal against the new id executes and re-keys the ledger
+    p = propose(prop_client, {"update": {"quality": "SR"}, "reservation_id": mine.id})
+    r = approve(prop_client, p)
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["reservation"]["muse_created"] is True
+    entries = prop_client.bridge.store.muse_ledger_entries()
+    assert [e["reservation_id"] for e in entries] == [mine.id]
+
+
+def test_unknown_proposal_kind_is_refused_not_executed_as_update(prop_client):
+    store = prop_client.bridge.store
+    row = store.create_proposal("bogus", {"reservation_id": "0x1"}, "hash-bogus", None, None, [],
+                                prop_client.bridge.clock())
+    r = approve(prop_client, row)
+    assert r.status_code == 409 and "unknown proposal kind" in r.json()["detail"]
+    after = store.get_proposal(row["id"], prop_client.bridge.clock())
+    assert after["status"] == "pending" and "unknown proposal kind" in after["result"]["error"]
+
+
+def test_delete_proposal_shape_validation(prop_client):
+    own = make_own(prop_client)
+    for body in ({"delete": True},  # no reservation_id
+                 {"delete": True, "update": {"quality": "SR"}, "reservation_id": own["id"]},
+                 {"delete": True, "create": CREATE["create"], "reservation_id": own["id"]}):
+        assert prop_client.post("/api/v1/proposals", headers=PROP, json=body).status_code == 422

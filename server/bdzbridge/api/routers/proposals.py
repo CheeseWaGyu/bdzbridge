@@ -2,8 +2,12 @@
 
 Three-token separation: the proposal token creates proposals and reads their status but can never
 execute one; approval/rejection require a Home Assistant Ingress session plus CSRF token and the
-proposal's payload hash, and any bearer token presented there is refused. Reservation deletion is
-deliberately not proposable (a future phase, by the owner's decision).
+proposal's payload hash, and any bearer token presented there is refused. By the owner's decision
+(2026-12-21) update and delete proposals may target only reservations Muse itself inserted
+through an approved create, as recorded in the store's ledger; all others are view-only to Muse.
+Ownership is checked when the proposal is created and again when it is approved, so a pending
+proposal made before that rule (or against a since-renumbered id) cannot execute against
+someone else's reservation.
 """
 from __future__ import annotations
 
@@ -29,6 +33,9 @@ router = APIRouter(prefix="/api/v1", tags=["proposals"])
 # Proposals record to the USB disk by default: the internal disk of the verified EW510 is nearly
 # full, and the owner chose USB HDD as the standing destination for proposed reservations.
 DEFAULT_DESTINATION = "USBHDD"
+
+NOT_OWN = ("reservation was not created by Muse; only reservations Muse itself inserted "
+           "can be proposed for update or delete, all others are view-only")
 
 
 def _payload_hash(kind: str, payload: dict, target_snapshot: dict | None) -> str:
@@ -71,11 +78,19 @@ async def _conflict_report(b: Bridge, elements: str) -> dict:
             "error": None}
 
 
+def _owned_entry(b: Bridge, items: list, reservation_id: str) -> dict | None:
+    """The ledger entry proving `reservation_id` is Muse's, judged over the whole
+    current list so a renumbered id is followed only when unambiguous."""
+    serialized = [reservation_out(r, b.store, muse_created=False).model_dump(mode="json") for r in items]
+    return b.store.muse_owned(serialized).get(reservation_id)
+
+
 @router.post("/proposals", response_model=S.Proposal, status_code=201, dependencies=[Depends(_proposer)])
 async def proposal_create(request: Request, req: S.ProposalCreate):
-    """Propose a reservation create or update for the owner's approval. Nothing is written to the
-    recorder. `force` is ignored: a conflicting proposal can be approved only once it no longer
-    conflicts. Proposals expire after 24 hours."""
+    """Propose a reservation create, update or delete for the owner's approval. Nothing is written
+    to the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).
+    `force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.
+    Proposals expire after 24 hours."""
     b = bridge_of(request)
     rec = b.require_recorder()
     warnings: list[str] = []
@@ -95,18 +110,26 @@ async def proposal_create(request: Request, req: S.ProposalCreate):
         row = b.store.create_proposal("create", payload, _payload_hash("create", payload, None),
                                       report, None, warnings, b.clock())
         return _proposal_out(row)
-    # update: snapshot the current reservation so approval can refuse a changed target
+    # update/delete: snapshot the current reservation so approval can refuse a changed target,
+    # and only ever against a reservation Muse itself inserted
     try:
         async with rec.lock:
-            current = next((r for r in await rec.xsrs.list_reservations()
-                            if r.id == req.reservation_id), None)
+            items = await rec.xsrs.list_reservations()
     except XsrsError as e:
         raise HTTPException(502, e.explanation)
+    current = next((r for r in items if r.id == req.reservation_id), None)
     if current is None:
         raise HTTPException(404, "reservation not found")
+    if _owned_entry(b, items, req.reservation_id) is None:
+        raise HTTPException(403, NOT_OWN)
     if why := _why_not_changing(current, b.clock()):
         raise HTTPException(409, why)
-    snapshot = reservation_out(current, b.store).model_dump(mode="json")
+    snapshot = reservation_out(current, b.store, muse_created=True).model_dump(mode="json")
+    if req.delete:
+        payload = {"reservation_id": req.reservation_id}
+        row = b.store.create_proposal("delete", payload, _payload_hash("delete", payload, snapshot),
+                                      None, snapshot, warnings, b.clock())
+        return _proposal_out(row)
     payload = {"reservation_id": req.reservation_id, **req.update.model_dump(mode="json")}
     destination = payload.get("destination") or current.destination
     if destination == "HDD":
@@ -187,24 +210,34 @@ async def _execute_create(b: Bridge, row: dict) -> dict:
     created = next((r for r in items if r.id == new_id), None)
     if created is None:
         raise HTTPException(502, f"recorder returned id {new_id} but it is not in the list")
-    return {"reservation": reservation_out(created, b.store).model_dump(mode="json")}
+    serialized = reservation_out(created, b.store, muse_created=True).model_dump(mode="json")
+    # the ledger follows the recorder, not the proposal record: Muse inserted
+    # this reservation even if recording the decision afterwards were to fail
+    b.store.muse_ledger_add(serialized, row["id"], b.clock())
+    return {"reservation": serialized}
 
 
-async def _execute_update(b: Bridge, row: dict) -> dict:
+async def _verified_target(b: Bridge, row: dict):
+    """An update/delete target re-verified at approval: still there under the proposed
+    id, unchanged since the snapshot, still Muse's own in the ledger, and changeable
+    now (not recording, not ended). Any failure records the attempt and leaves the
+    proposal pending. A target renumbered since the proposal is not followed here —
+    the owner approved that id — so it reads as gone and a fresh proposal is asked for.
+    Returns (current reservation, ledger entry)."""
     payload = row["payload"]
     snapshot = row["target_snapshot"] or {}
     rec = b.require_recorder()
     try:
         async with rec.lock:
-            current = next((r for r in await rec.xsrs.list_reservations()
-                            if r.id == payload["reservation_id"]), None)
+            items = await rec.xsrs.list_reservations()
     except XsrsError as e:
         b.store.note_proposal_attempt(row["id"], None, {"error": e.explanation})
         raise HTTPException(502, e.explanation)
+    current = next((r for r in items if r.id == payload["reservation_id"]), None)
     if current is None:
         b.store.note_proposal_attempt(row["id"], None, {"error": "reservation no longer exists"})
         raise HTTPException(409, "reservation no longer exists; the proposal stays pending until it expires")
-    now_out = reservation_out(current, b.store).model_dump(mode="json")
+    now_out = reservation_out(current, b.store, muse_created=True).model_dump(mode="json")
     changed = [k for k in ("title", "start", "duration_sec", "broadcasting", "service_id",
                            "event_id", "repeat", "quality", "destination")
                if now_out.get(k) != snapshot.get(k)]
@@ -213,8 +246,21 @@ async def _execute_update(b: Bridge, row: dict) -> dict:
                                       {"error": "reservation changed since the proposal", "changed": changed})
         raise HTTPException(409, f"reservation changed since the proposal ({', '.join(changed)}); "
                                  "ask for a fresh proposal")
+    entry = _owned_entry(b, items, current.id)
+    if entry is None:
+        # also the fate of a pending non-own update proposed before the ledger rule
+        b.store.note_proposal_attempt(row["id"], None, {"error": NOT_OWN})
+        raise HTTPException(403, NOT_OWN + "; the proposal stays pending until it expires")
     if why := _why_not_changing(current, b.clock()):
+        b.store.note_proposal_attempt(row["id"], None, {"error": why})
         raise HTTPException(409, why)
+    return current, entry
+
+
+async def _execute_update(b: Bridge, row: dict) -> dict:
+    payload = row["payload"]
+    current, entry = await _verified_target(b, row)
+    rec = b.require_recorder()
     req = S.ReservationUpdate(**{k: v for k, v in payload.items() if k != "reservation_id"})
     destination = req.destination or current.destination
     await usb.require(b, destination)
@@ -241,14 +287,31 @@ async def _execute_update(b: Bridge, row: dict) -> dict:
         raise HTTPException(502, e.explanation)
     if updated is None:
         raise HTTPException(502, "reservation disappeared after update")
-    return {"reservation": reservation_out(updated, b.store).model_dump(mode="json")}
+    serialized = reservation_out(updated, b.store, muse_created=True).model_dump(mode="json")
+    b.store.muse_ledger_refresh(entry["reservation_id"], serialized, b.clock())
+    return {"reservation": serialized}
+
+
+async def _execute_delete(b: Bridge, row: dict) -> dict:
+    current, entry = await _verified_target(b, row)
+    rec = b.require_recorder()
+    deleted = reservation_out(current, b.store, muse_created=True).model_dump(mode="json")
+    try:
+        async with rec.lock:
+            await rec.xsrs.delete_reservation(current.id)
+    except XsrsError as e:
+        b.store.note_proposal_attempt(row["id"], None, {"error": e.explanation})
+        raise HTTPException(502, e.explanation)
+    b.store.muse_ledger_remove(entry["reservation_id"])
+    return {"deleted_reservation": deleted}
 
 
 @router.post("/proposals/{proposal_id}/approve", response_model=S.Proposal)
 async def proposal_approve(request: Request, proposal_id: str, req: S.ProposalDecision,
                            user: str = Depends(ingress_auth)):
-    """Approve and execute. Conflicts are rechecked and an update's target is re-verified against
-    the proposal snapshot; on any failure nothing is written and the proposal stays pending."""
+    """Approve and execute. Conflicts are rechecked and an update/delete target is re-verified
+    against the proposal snapshot and the Muse ledger; on any failure nothing is written and
+    the proposal stays pending."""
     check_csrf(request, user, req.csrf_token)
     b = bridge_of(request)
     _decidable(b, proposal_id, req)
@@ -256,7 +319,16 @@ async def proposal_approve(request: Request, proposal_id: str, req: S.ProposalDe
     if row is None:
         raise HTTPException(409, "proposal is no longer pending or has expired")
     try:
-        result = await (_execute_create(b, row) if row["kind"] == "create" else _execute_update(b, row))
+        if row["kind"] == "create":
+            result = await _execute_create(b, row)
+        elif row["kind"] == "update":
+            result = await _execute_update(b, row)
+        elif row["kind"] == "delete":
+            result = await _execute_delete(b, row)
+        else:
+            b.store.note_proposal_attempt(row["id"], None,
+                                          {"error": f"unknown proposal kind {row['kind']!r}"})
+            raise HTTPException(409, f"unknown proposal kind {row['kind']!r}; refusing to execute")
     except Exception:
         b.store.release_proposal(proposal_id)
         raise

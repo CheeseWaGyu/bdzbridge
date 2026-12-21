@@ -1,5 +1,5 @@
 """Connection, schema, and the meta table. The cache tables are rebuilt on SCHEMA_VERSION changes; user data (rules,
-channel preferences, title summaries) is kept."""
+channel preferences, title summaries, proposals, the Muse reservation ledger) is kept."""
 from __future__ import annotations
 
 import sqlite3
@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS proposals (
   payload TEXT NOT NULL, payload_hash TEXT NOT NULL, conflict_report TEXT, target_snapshot TEXT,
   warnings TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
   decided_by TEXT, decided_at TEXT, result TEXT);
+CREATE TABLE IF NOT EXISTS muse_reservations (
+  reservation_id TEXT PRIMARY KEY, title TEXT NOT NULL, start TEXT NOT NULL,
+  broadcasting TEXT NOT NULL, service_id INTEGER NOT NULL, event_id INTEGER,
+  source_proposal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_programs_time ON programs (bt, service_id, start);
 CREATE INDEX IF NOT EXISTS ix_programs_start ON programs (bt, start);
 """
@@ -107,7 +111,10 @@ class StoreBase:
         means nothing on the next one, and a recording's id can stand for another recording there. The reader's own
         rules and channel settings stay."""
         with self._lock, self.db:
-            for table in ("programs", "channels", "logos", "auto_log", "title_summaries"):
+            # the Muse ledger goes too: its ids are this recorder's, and on the next one
+            # an id-plus-identity coincidence must not make a stranger's reservation Muse's.
+            # The backfill flag stays, so the old recorder's proposals never reseed it.
+            for table in ("programs", "channels", "logos", "auto_log", "title_summaries", "muse_reservations"):
                 self.db.execute(f"DELETE FROM {table}")
             self.db.execute("DELETE FROM meta WHERE key LIKE 'epg_refreshed:%' "
                             "OR key IN ('warned_low_space', 'warned_low_usb', 'notified_conflicts', 'recorder_mac', 'recorder_wireless_mac', 'usb_disk')")

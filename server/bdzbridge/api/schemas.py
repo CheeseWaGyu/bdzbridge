@@ -72,6 +72,7 @@ class Reservation(BaseModel):
     creator: str | None = Field(default=None, description="reservationCreatorID。2200 はアプリ、1100 はレコーダー自身。予約を探し直すときに、同じ作成者かを見る")
     created_by_app: bool
     created_by_recorder: bool = Field(False, description="レコーダー自身が入れた予約（おまかせ録画）。消してもレコーダーが入れ直す")
+    muse_created: bool = Field(False, description="Muse が承認済み提案で入れた予約。Muse が変更・削除を提案できるのはこれだけ")
     genres: list[Genre] = Field(default_factory=list, description="from the EPG cache when the reservation tracks a program that is still in it")
 
 
@@ -111,17 +112,20 @@ class ReservationCreated(BaseModel):
 
 
 class ProposalCreate(BaseModel):
-    """A reservation change proposed for the owner's approval. Exactly one of `create` / `update`."""
+    """A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.
+    Update and delete may target only a reservation Muse itself inserted (`muse_created`)."""
     create: ReservationCreate | None = None
     update: ReservationUpdate | None = None
-    reservation_id: str | None = Field(default=None, description="the reservation to change; required with `update`")
+    delete: bool = Field(default=False, description="propose deleting the reservation named by `reservation_id`")
+    reservation_id: str | None = Field(default=None, description="the reservation to change or delete; required with `update` / `delete`")
 
     @model_validator(mode="after")
     def _one_kind(self):
-        if (self.create is None) == (self.update is None):
-            raise ValueError("give exactly one of create / update")
-        if self.update is not None and not self.reservation_id:
-            raise ValueError("reservation_id is required with update")
+        kinds = [self.create is not None, self.update is not None, self.delete]
+        if sum(kinds) != 1:
+            raise ValueError("give exactly one of create / update / delete")
+        if (self.update is not None or self.delete) and not self.reservation_id:
+            raise ValueError("reservation_id is required with update / delete")
         return self
 
 
@@ -133,7 +137,7 @@ class ProposalConflictReport(BaseModel):
 
 class Proposal(BaseModel):
     id: str
-    kind: Literal["create", "update"]
+    kind: Literal["create", "update", "delete"]
     status: Literal["pending", "approving", "executed", "rejected", "expired"]
     payload: dict[str, Any]
     payload_hash: str

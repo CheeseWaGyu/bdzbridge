@@ -50,6 +50,9 @@ def test_reservation_update(client):
 def test_reservations_say_who_made_them(client):
     r = client.post("/api/v1/reservations", headers=H, json={"broadcasting": "td", "service_id": 1024, "event_id": 14792}).json()["reservation"]
     assert r["creator"] == "2200" and r["created_by_app"]
+    # made directly, not through an approved Muse proposal
+    assert r["muse_created"] is False
+    assert client.get("/api/v1/reservations", headers=H).json()[0]["muse_created"] is False
 
 
 def test_a_change_keeps_the_reservation_on_its_disk(client):

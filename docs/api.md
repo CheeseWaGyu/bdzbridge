@@ -128,6 +128,7 @@ One programme of the cached guide by its ARIB event id.
 ### GET /reservations
 
 Every reservation on the recorder, with the programme's genres when the guide still has it.
+`muse_created` marks the ones Muse inserted through an approved proposal.
 
 レスポンス:
 - 200: `list[Reservation]`
@@ -430,7 +431,7 @@ Stop after the item being processed; what is done stays done.
 レスポンス:
 - 200: `Job`
 
-## proposals
+## 予約提案（承認制）
 
 ### GET /proposals
 
@@ -441,9 +442,10 @@ Proposals, pending first, then newest. Expired pending proposals are marked on r
 
 ### POST /proposals
 
-Propose a reservation create or update for the owner's approval. Nothing is written to the
-recorder. `force` is ignored: a conflicting proposal can be approved only once it no longer
-conflicts. Proposals expire after 24 hours.
+Propose a reservation create, update or delete for the owner's approval. Nothing is written
+to the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).
+`force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.
+Proposals expire after 24 hours.
 
 リクエスト本文: `ProposalCreate`
 
@@ -481,8 +483,9 @@ Proposal Reject
 
 ### POST /proposals/{proposal_id}/approve
 
-Approve and execute. Conflicts are rechecked and an update's target is re-verified against
-the proposal snapshot; on any failure nothing is written and the proposal stays pending.
+Approve and execute. Conflicts are rechecked and an update/delete target is re-verified
+against the proposal snapshot and the Muse ledger; on any failure nothing is written and
+the proposal stays pending.
 
 パラメータ:
 - `proposal_id` (path): string
@@ -491,6 +494,61 @@ the proposal snapshot; on any failure nothing is written and the proposal stays 
 
 レスポンス:
 - 200: `Proposal`
+
+## テレビ（BRAVIA）
+
+### GET /tv/status
+
+Tv Status
+
+レスポンス:
+- 200: `TVStatus`
+
+### POST /tv/register/start
+
+Tv Register Start
+
+リクエスト本文: `RegisterStartRequest`
+
+レスポンス:
+- 200: `RegisterStartResponse`
+
+### POST /tv/register/confirm
+
+Tv Register Confirm
+
+リクエスト本文: `RegisterConfirmRequest`
+
+レスポンス:
+- 200: `RegisterConfirmResponse`
+
+### GET /tv/capabilities
+
+Tv Capabilities
+
+レスポンス:
+- 200: `TVCapabilities`
+
+### GET /tv/reservations
+
+Tv Reservations
+
+レスポンス:
+- 200: `TVReservationList`
+
+### GET /tv/recordings
+
+The television's recordings, view-only: no delete/protection endpoint exists.
+
+レスポンス:
+- 200: `TVRecordingList`
+
+### GET /tv/storage
+
+Tv Storage
+
+レスポンス:
+- 200: `TVStorage`
 
 ## モデル
 
@@ -625,6 +683,7 @@ the proposal snapshot; on any failure nothing is written and the proposal stays 
 - `creator`: string | null （省略可） — reservationCreatorID。2200 はアプリ、1100 はレコーダー自身。予約を探し直すときに、同じ作成者かを見る
 - `created_by_app`: boolean
 - `created_by_recorder`: boolean （省略可、既定 `false`） — レコーダー自身が入れた予約（おまかせ録画）。消してもレコーダーが入れ直す
+- `muse_created`: boolean （省略可、既定 `false`） — Muse が承認済み提案で入れた予約。Muse が変更・削除を提案できるのはこれだけ
 - `genres`: list[Genre] （省略可） — from the EPG cache when the reservation tracks a program that is still in it
 
 ### ReservationCreate
@@ -852,7 +911,7 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 ### Proposal
 
 - `id`: string
-- `kind`: "create" | "update"
+- `kind`: "create" | "update" | "delete"
 - `status`: "pending" | "approving" | "executed" | "rejected" | "expired"
 - `payload`: dict
 - `payload_hash`: string
@@ -873,11 +932,13 @@ A background job. Poll GET /jobs/{id}; POST /jobs/{id}/cancel stops it after the
 
 ### ProposalCreate
 
-A reservation change proposed for the owner's approval. Exactly one of `create` / `update`.
+A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.
+Update and delete may target only a reservation Muse itself inserted (`muse_created`).
 
 - `create`: ReservationCreate | null （省略可）
 - `update`: ReservationUpdate | null （省略可）
-- `reservation_id`: string | null （省略可） — the reservation to change; required with `update`
+- `delete`: boolean （省略可、既定 `false`） — propose deleting the reservation named by `reservation_id`
+- `reservation_id`: string | null （省略可） — the reservation to change or delete; required with `update` / `delete`
 
 ### ApprovalSession
 
@@ -889,3 +950,143 @@ A reservation change proposed for the owner's approval. Exactly one of `create` 
 - `payload_hash`: string — the hash of the proposal as shown; approval is refused if it changed
 - `csrf_token`: string
 - `reason`: string | null （省略可）
+
+### TVStatus
+
+Owner-facing state. Doubles as the CSRF bootstrap for the registration POSTs,
+the way GET /proposals/approval-session does for approval.
+
+- `user`: string
+- `csrf_token`: string
+- `host`: string | null （省略可） — the registered/pending television, if any
+- `registered`: boolean （省略可、既定 `false`）
+- `pending_pin`: boolean （省略可、既定 `false`） — a registration was started and waits for its PIN
+- `needs_reregistration`: boolean （省略可、既定 `false`） — the television refused the stored cookie and would not renew it without a PIN; register again from the PWA
+- `reachable`: boolean | null （省略可） — None when no host is known to ask
+- `model`: string | null （省略可）
+- `power`: string | null （省略可） — active / standby, when the television answered
+- `cookie_expires_at`: datetime | null （省略可）
+- `renewal_due`: boolean （省略可、既定 `false`）
+
+### RegisterStartRequest
+
+- `host`: string — television hostname or IP, optionally with :port; no URL scheme or path
+- `csrf_token`: string — from GET /api/v1/tv/status (Ingress session), as with proposal approval
+
+### RegisterStartResponse
+
+- `status`: "pin_needed" | "registered"
+- `host`: string
+- `model`: string | null （省略可）
+
+### RegisterConfirmRequest
+
+- `pin`: string — the 4-digit PIN the television shows on its screen
+- `csrf_token`: string
+
+### RegisterConfirmResponse
+
+- `status`: "registered"
+- `host`: string
+- `model`: string | null （省略可）
+
+### TVCapabilities
+
+- `host`: string
+- `registered`: boolean
+- `model`: string | null （省略可）
+- `interface_version`: string | null （省略可）
+- `power`: string | null （省略可）
+- `recording_status`: string | null （省略可）
+- `wake_on_lan`: string | null （省略可） — present / absent; never the MAC itself
+- `services`: list[TVServiceCapabilities] （省略可）
+- `trials`: list[TVTrial] | null （省略可） — read-only trials with the registration; None when not registered
+
+### TVServiceCapabilities
+
+- `name`: string
+- `versions`: list[string] （省略可）
+- `methods`: list[TVMethod] （省略可）
+- `failure`: string | null （省略可） — why this service could not be read, if it could not
+
+### TVMethod
+
+- `name`: string
+- `version`: string
+- `parameters`: list[string] （省略可）
+- `results`: list[string] （省略可）
+
+### TVTrial
+
+One read tried with the registration, described by kinds and counts alone:
+no programme or station title, no uri value, no time value. Safe to paste.
+
+- `label`: string
+- `failure`: string | null （省略可）
+- `rows`: integer （省略可、既定 `0`）
+- `taken`: integer （省略可、既定 `0`） — rows this module's own reader accepts
+- `fields`: list[string] （省略可） — field path:type, with (n/total) when partial
+- `forms`: list[string] （省略可） — shapes of start/uri and few-valued fields
+
+### TVReservationList
+
+- `api_version`: string — the getScheduleList version that answered (1.1, or 1.0 fallback)
+- `count`: integer
+- `items`: list[TVReservation]
+
+### TVReservation
+
+One row of recording.getScheduleList, normalised. The exact values the television
+sent (uri, raw start string, title) are kept beside the parsed ones: a future
+delete/update has only been seen to be accepted with the row sent back as read.
+
+- `id`: string
+- `type`: string — recording, or reminder (a reminder to watch, listed among reservations)
+- `uri`: string
+- `title`: string | null （省略可）
+- `channel_name`: string | null （省略可）
+- `broadcasting`: string | null （省略可） — td / bs / cs / bs4k / cs4k, from the uri scheme
+- `service_id`: integer | null （省略可）
+- `start`: datetime
+- `end`: datetime
+- `start_date_time_raw`: string — startDateTime exactly as the television wrote it
+- `duration_sec`: integer
+- `repeat_type`: string | null （省略可）
+- `overlap_status`: string | null （省略可）
+- `recording_status`: string | null （省略可）
+- `quality`: string | null （省略可）
+- `event_id`: string | null （省略可） — absent on getScheduleList 1.0 rows and on reservations made by their times
+- `listed_by_times`: boolean （省略可、既定 `false`） — listed by getScheduleList 1.0, whose rows carry no eventId
+
+### TVRecordingList
+
+- `api_version`: string — the getContentList version that answered (1.5, 1.2 or 1.0 fallback)
+- `count`: integer
+- `items`: list[TVRecording]
+
+### TVRecording
+
+One row of avContent.getContentList on the USB recording disk. View-only:
+there is deliberately no delete/protection endpoint for recordings.
+
+- `uri`: string — the recording's identity on the television
+- `title`: string （省略可、既定 `""`）
+- `channel_name`: string | null （省略可）
+- `start`: datetime
+- `duration_sec`: integer （省略可、既定 `0`）
+- `size_mb`: integer | null （省略可） — None when the television gives no usable size (missing, or fileSizeByte -1 on a large recording)
+- `is_protected`: boolean （省略可、既定 `false`）
+- `is_already_played`: boolean （省略可、既定 `false`）
+- `is_recording`: boolean （省略可、既定 `false`）
+- `genre_code`: integer | null （省略可）
+- `summary`: string | null （省略可）
+- `detail`: string | null （省略可）
+
+### TVStorage
+
+- `supported`: boolean — False when the television has no getStorageList 1.1 (older sets)
+- `mounted`: boolean （省略可、既定 `false`）
+- `free_mb`: integer | null （省略可）
+- `total_mb`: integer | null （省略可）
+- `free_bytes`: integer | null （省略可）
+- `total_bytes`: integer | null （省略可）

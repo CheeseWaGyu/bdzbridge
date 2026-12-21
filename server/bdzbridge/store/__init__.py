@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from .base import SCHEMA_VERSION, ProgramRow, StoreBase, search_norm
 from .guide import GuideMixin
+from .ledger import LedgerMixin
 from .proposals import ProposalsMixin
 from .rules import RulesMixin
 from .titles import TitlesMixin
@@ -12,5 +13,9 @@ from .titles import TitlesMixin
 __all__ = ["SCHEMA_VERSION", "ProgramRow", "Store", "search_norm"]
 
 
-class Store(GuideMixin, RulesMixin, TitlesMixin, ProposalsMixin, StoreBase):
-    pass
+class Store(GuideMixin, RulesMixin, TitlesMixin, ProposalsMixin, LedgerMixin, StoreBase):
+    def __init__(self, path: str):
+        super().__init__(path)
+        # one-time seed of the Muse reservation ledger from executed proposals
+        # made before the ledger existed; a no-op once its meta flag is set
+        self.backfill_muse_ledger()

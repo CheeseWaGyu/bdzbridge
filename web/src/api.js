@@ -38,8 +38,9 @@ export function api(path, opts = {}) {
   return request(path, opts, { Authorization: `Bearer ${getToken()}` })
 }
 
-// The approval endpoints take no Bearer token: they answer only through the Home Assistant
-// Ingress session, so that holding a token is never enough to approve one's own proposal.
+// The approval and TV-registration endpoints take no Bearer token: they answer only through
+// the Home Assistant Ingress session, so that holding a token is never enough to approve
+// one's own proposal or to pair a new client with the television.
 export function ingressApi(path, opts = {}) {
   return request(path, opts, {})
 }
@@ -52,6 +53,34 @@ export function sortProposals(list) {
     if (pa !== pb) return pa ? -1 : 1
     return pa ? when(a, 'expires_at') - when(b, 'expires_at') : when(b, 'created_at') - when(a, 'created_at')
   })
+}
+
+// Proposal kinds as the approval tab names them; an unknown kind is shown as the server sent it.
+export function proposalKindLabel(kind) {
+  return { create: '新規予約', update: '予約変更', delete: '予約削除' }[kind] ?? kind
+}
+
+// What an executed proposal did, for the approval tab: a delete's result names the reservation
+// that is gone (`deleted_reservation`), a create/update the one now held (`reservation`).
+export function proposalResultText(p) {
+  const r = p?.result
+  if (!r) return ''
+  const named = (v) => [v.title, v.start ? fmtDateTime(v.start) : ''].filter(Boolean).join(' ')
+  if (r.deleted_reservation) return `実行結果：予約を削除しました（${named(r.deleted_reservation)}）`
+  if (r.reservation) return `実行結果：${named(r.reservation)}`
+  return r.message ?? r.error ?? ''
+}
+
+// The television registration PIN is the 4 digits the set shows on its screen.
+export const isValidTvPin = (pin) => /^\d{4}$/.test(pin ?? '')
+
+// Headline for the TV tab from GET /tv/status: what state the registration is in.
+export function tvStatusText(s) {
+  if (!s) return ''
+  if (s.needs_reregistration) return '再登録が必要です（テレビが保存済みの登録を受け付けなくなりました）'
+  if (s.registered) return '登録済み'
+  if (s.pending_pin) return 'PIN入力待ち（テレビの画面の数字を入力してください）'
+  return '未登録'
 }
 
 // What an error response says, for showing to the reader: a 409 from approving carries its

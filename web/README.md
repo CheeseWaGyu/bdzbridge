@@ -13,7 +13,10 @@ Screens: token entry → recorder discovery/selection (first run) → 番組表 
 program list or a time-by-channel grid, with a choice and order of stations), 検索, 予約 (list, edit, delete, which disk
 it records to, the server's keyword auto-reservation rules, and the recorder's own keyword conditions
 おまかせ・まる録, which are created and deleted but never edited), 録画 (list / programmes / duplicates),
-設定 (status with the USB disk's free space, EPG refresh, power, re-select recorder).
+承認 (proposals to create, change or delete a reservation, approved only through the Home Assistant
+Ingress session), テレビ (registering with the BRAVIA by the PIN it shows, and its capability report;
+Ingress only, like 承認), 設定 (status with the USB disk's free space, EPG refresh, power, re-select recorder).
+Through Ingress without a token, only the 承認 and テレビ tabs are offered.
 
 Tapping a program opens a sheet with details and either the reservation form (quality, repeat, conflict
 handling) or, when already reserved, a delete button. Reserved programs carry a red 予約 mark; the one

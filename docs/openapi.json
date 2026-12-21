@@ -697,7 +697,7 @@
      "reservations"
     ],
     "summary": "Reservations",
-    "description": "Every reservation on the recorder, with the programme's genres when the guide still has it.",
+    "description": "Every reservation on the recorder, with the programme's genres when the guide still has it.\n`muse_created` marks the ones Muse inserted through an approved proposal.",
     "operationId": "reservations_api_v1_reservations_get",
     "responses": {
      "200": {
@@ -2169,7 +2169,7 @@
      "proposals"
     ],
     "summary": "Proposal Create",
-    "description": "Propose a reservation create or update for the owner's approval. Nothing is written to the\nrecorder. `force` is ignored: a conflicting proposal can be approved only once it no longer\nconflicts. Proposals expire after 24 hours.",
+    "description": "Propose a reservation create, update or delete for the owner's approval. Nothing is written\nto the recorder. Update/delete target only a reservation Muse itself inserted (403 otherwise).\n`force` is ignored: a conflicting proposal can be approved only once it no longer conflicts.\nProposals expire after 24 hours.",
     "operationId": "proposal_create_api_v1_proposals_post",
     "requestBody": {
      "content": {
@@ -2337,7 +2337,7 @@
      "proposals"
     ],
     "summary": "Proposal Approve",
-    "description": "Approve and execute. Conflicts are rechecked and an update's target is re-verified against\nthe proposal snapshot; on any failure nothing is written and the proposal stays pending.",
+    "description": "Approve and execute. Conflicts are rechecked and an update/delete target is re-verified\nagainst the proposal snapshot and the Muse ledger; on any failure nothing is written and\nthe proposal stays pending.",
     "operationId": "proposal_approve_api_v1_proposals__proposal_id__approve_post",
     "parameters": [
      {
@@ -2382,6 +2382,214 @@
       }
      }
     }
+   }
+  },
+  "/api/v1/tv/status": {
+   "get": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Status",
+    "operationId": "tv_status_api_v1_tv_status_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TVStatus"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/tv/register/start": {
+   "post": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Register Start",
+    "operationId": "tv_register_start_api_v1_tv_register_start_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RegisterStartRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterStartResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/tv/register/confirm": {
+   "post": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Register Confirm",
+    "operationId": "tv_register_confirm_api_v1_tv_register_confirm_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RegisterConfirmRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterConfirmResponse"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/tv/capabilities": {
+   "get": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Capabilities",
+    "operationId": "tv_capabilities_api_v1_tv_capabilities_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TVCapabilities"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/tv/reservations": {
+   "get": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Reservations",
+    "operationId": "tv_reservations_api_v1_tv_reservations_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TVReservationList"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/tv/recordings": {
+   "get": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Recordings",
+    "description": "The television's recordings, view-only: no delete/protection endpoint exists.",
+    "operationId": "tv_recordings_api_v1_tv_recordings_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TVRecordingList"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/tv/storage": {
+   "get": {
+    "tags": [
+     "tv"
+    ],
+    "summary": "Tv Storage",
+    "operationId": "tv_storage_api_v1_tv_storage_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TVStorage"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
    }
   }
  },
@@ -3177,7 +3385,8 @@
       "type": "string",
       "enum": [
        "create",
-       "update"
+       "update",
+       "delete"
       ],
       "title": "Kind"
      },
@@ -3347,6 +3556,12 @@
        }
       ]
      },
+     "delete": {
+      "type": "boolean",
+      "title": "Delete",
+      "description": "propose deleting the reservation named by `reservation_id`",
+      "default": false
+     },
      "reservation_id": {
       "anyOf": [
        {
@@ -3357,12 +3572,12 @@
        }
       ],
       "title": "Reservation Id",
-      "description": "the reservation to change; required with `update`"
+      "description": "the reservation to change or delete; required with `update` / `delete`"
      }
     },
     "type": "object",
     "title": "ProposalCreate",
-    "description": "A reservation change proposed for the owner's approval. Exactly one of `create` / `update`."
+    "description": "A reservation change proposed for the owner's approval. Exactly one of `create` / `update` / `delete`.\nUpdate and delete may target only a reservation Muse itself inserted (`muse_created`)."
    },
    "ProposalDecision": {
     "properties": {
@@ -3981,6 +4196,109 @@
     ],
     "title": "RecorderStatus"
    },
+   "RegisterConfirmRequest": {
+    "properties": {
+     "pin": {
+      "type": "string",
+      "pattern": "^\\d{4}$",
+      "title": "Pin",
+      "description": "the 4-digit PIN the television shows on its screen"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token"
+     }
+    },
+    "type": "object",
+    "required": [
+     "pin",
+     "csrf_token"
+    ],
+    "title": "RegisterConfirmRequest"
+   },
+   "RegisterConfirmResponse": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "const": "registered",
+      "title": "Status"
+     },
+     "host": {
+      "type": "string",
+      "title": "Host"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status",
+     "host"
+    ],
+    "title": "RegisterConfirmResponse"
+   },
+   "RegisterStartRequest": {
+    "properties": {
+     "host": {
+      "type": "string",
+      "title": "Host",
+      "description": "television hostname or IP, optionally with :port; no URL scheme or path"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token",
+      "description": "from GET /api/v1/tv/status (Ingress session), as with proposal approval"
+     }
+    },
+    "type": "object",
+    "required": [
+     "host",
+     "csrf_token"
+    ],
+    "title": "RegisterStartRequest"
+   },
+   "RegisterStartResponse": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "enum": [
+       "pin_needed",
+       "registered"
+      ],
+      "title": "Status"
+     },
+     "host": {
+      "type": "string",
+      "title": "Host"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status",
+     "host"
+    ],
+    "title": "RegisterStartResponse"
+   },
    "Reservation": {
     "properties": {
      "id": {
@@ -4098,6 +4416,12 @@
       "type": "boolean",
       "title": "Created By Recorder",
       "description": "レコーダー自身が入れた予約（おまかせ録画）。消してもレコーダーが入れ直す",
+      "default": false
+     },
+     "muse_created": {
+      "type": "boolean",
+      "title": "Muse Created",
+      "description": "Muse が承認済み提案で入れた予約。Muse が変更・削除を提案できるのはこれだけ",
       "default": false
      },
      "genres": {
@@ -4655,6 +4979,699 @@
      "free_bytes"
     ],
     "title": "Storage"
+   },
+   "TVCapabilities": {
+    "properties": {
+     "host": {
+      "type": "string",
+      "title": "Host"
+     },
+     "registered": {
+      "type": "boolean",
+      "title": "Registered"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "interface_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Interface Version"
+     },
+     "power": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Power"
+     },
+     "recording_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recording Status"
+     },
+     "wake_on_lan": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Wake On Lan",
+      "description": "present / absent; never the MAC itself"
+     },
+     "services": {
+      "items": {
+       "$ref": "#/components/schemas/TVServiceCapabilities"
+      },
+      "type": "array",
+      "title": "Services"
+     },
+     "trials": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/TVTrial"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trials",
+      "description": "read-only trials with the registration; None when not registered"
+     }
+    },
+    "type": "object",
+    "required": [
+     "host",
+     "registered"
+    ],
+    "title": "TVCapabilities"
+   },
+   "TVMethod": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "version": {
+      "type": "string",
+      "title": "Version"
+     },
+     "parameters": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Parameters"
+     },
+     "results": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "version"
+    ],
+    "title": "TVMethod"
+   },
+   "TVRecording": {
+    "properties": {
+     "uri": {
+      "type": "string",
+      "title": "Uri",
+      "description": "the recording's identity on the television"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title",
+      "default": ""
+     },
+     "channel_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Channel Name"
+     },
+     "start": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Start"
+     },
+     "duration_sec": {
+      "type": "integer",
+      "title": "Duration Sec",
+      "default": 0
+     },
+     "size_mb": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Size Mb",
+      "description": "None when the television gives no usable size (missing, or fileSizeByte -1 on a large recording)"
+     },
+     "is_protected": {
+      "type": "boolean",
+      "title": "Is Protected",
+      "default": false
+     },
+     "is_already_played": {
+      "type": "boolean",
+      "title": "Is Already Played",
+      "default": false
+     },
+     "is_recording": {
+      "type": "boolean",
+      "title": "Is Recording",
+      "default": false
+     },
+     "genre_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Genre Code"
+     },
+     "summary": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Summary"
+     },
+     "detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "required": [
+     "uri",
+     "start"
+    ],
+    "title": "TVRecording",
+    "description": "One row of avContent.getContentList on the USB recording disk. View-only:\nthere is deliberately no delete/protection endpoint for recordings."
+   },
+   "TVRecordingList": {
+    "properties": {
+     "api_version": {
+      "type": "string",
+      "title": "Api Version",
+      "description": "the getContentList version that answered (1.5, 1.2 or 1.0 fallback)"
+     },
+     "count": {
+      "type": "integer",
+      "title": "Count"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/TVRecording"
+      },
+      "type": "array",
+      "title": "Items"
+     }
+    },
+    "type": "object",
+    "required": [
+     "api_version",
+     "count",
+     "items"
+    ],
+    "title": "TVRecordingList"
+   },
+   "TVReservation": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "type": {
+      "type": "string",
+      "title": "Type",
+      "description": "recording, or reminder (a reminder to watch, listed among reservations)"
+     },
+     "uri": {
+      "type": "string",
+      "title": "Uri"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "channel_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Channel Name"
+     },
+     "broadcasting": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Broadcasting",
+      "description": "td / bs / cs / bs4k / cs4k, from the uri scheme"
+     },
+     "service_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Service Id"
+     },
+     "start": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Start"
+     },
+     "end": {
+      "type": "string",
+      "format": "date-time",
+      "title": "End"
+     },
+     "start_date_time_raw": {
+      "type": "string",
+      "title": "Start Date Time Raw",
+      "description": "startDateTime exactly as the television wrote it"
+     },
+     "duration_sec": {
+      "type": "integer",
+      "title": "Duration Sec"
+     },
+     "repeat_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Repeat Type"
+     },
+     "overlap_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Overlap Status"
+     },
+     "recording_status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recording Status"
+     },
+     "quality": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quality"
+     },
+     "event_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Event Id",
+      "description": "absent on getScheduleList 1.0 rows and on reservations made by their times"
+     },
+     "listed_by_times": {
+      "type": "boolean",
+      "title": "Listed By Times",
+      "description": "listed by getScheduleList 1.0, whose rows carry no eventId",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "type",
+     "uri",
+     "start",
+     "end",
+     "start_date_time_raw",
+     "duration_sec"
+    ],
+    "title": "TVReservation",
+    "description": "One row of recording.getScheduleList, normalised. The exact values the television\nsent (uri, raw start string, title) are kept beside the parsed ones: a future\ndelete/update has only been seen to be accepted with the row sent back as read."
+   },
+   "TVReservationList": {
+    "properties": {
+     "api_version": {
+      "type": "string",
+      "title": "Api Version",
+      "description": "the getScheduleList version that answered (1.1, or 1.0 fallback)"
+     },
+     "count": {
+      "type": "integer",
+      "title": "Count"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/TVReservation"
+      },
+      "type": "array",
+      "title": "Items"
+     }
+    },
+    "type": "object",
+    "required": [
+     "api_version",
+     "count",
+     "items"
+    ],
+    "title": "TVReservationList"
+   },
+   "TVServiceCapabilities": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "versions": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Versions"
+     },
+     "methods": {
+      "items": {
+       "$ref": "#/components/schemas/TVMethod"
+      },
+      "type": "array",
+      "title": "Methods"
+     },
+     "failure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Failure",
+      "description": "why this service could not be read, if it could not"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "TVServiceCapabilities"
+   },
+   "TVStatus": {
+    "properties": {
+     "user": {
+      "type": "string",
+      "title": "User"
+     },
+     "csrf_token": {
+      "type": "string",
+      "title": "Csrf Token"
+     },
+     "host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host",
+      "description": "the registered/pending television, if any"
+     },
+     "registered": {
+      "type": "boolean",
+      "title": "Registered",
+      "default": false
+     },
+     "pending_pin": {
+      "type": "boolean",
+      "title": "Pending Pin",
+      "description": "a registration was started and waits for its PIN",
+      "default": false
+     },
+     "needs_reregistration": {
+      "type": "boolean",
+      "title": "Needs Reregistration",
+      "description": "the television refused the stored cookie and would not renew it without a PIN; register again from the PWA",
+      "default": false
+     },
+     "reachable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reachable",
+      "description": "None when no host is known to ask"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "power": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Power",
+      "description": "active / standby, when the television answered"
+     },
+     "cookie_expires_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cookie Expires At"
+     },
+     "renewal_due": {
+      "type": "boolean",
+      "title": "Renewal Due",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "user",
+     "csrf_token"
+    ],
+    "title": "TVStatus",
+    "description": "Owner-facing state. Doubles as the CSRF bootstrap for the registration POSTs,\nthe way GET /proposals/approval-session does for approval."
+   },
+   "TVStorage": {
+    "properties": {
+     "supported": {
+      "type": "boolean",
+      "title": "Supported",
+      "description": "False when the television has no getStorageList 1.1 (older sets)"
+     },
+     "mounted": {
+      "type": "boolean",
+      "title": "Mounted",
+      "default": false
+     },
+     "free_mb": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Free Mb"
+     },
+     "total_mb": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Mb"
+     },
+     "free_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Free Bytes"
+     },
+     "total_bytes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total Bytes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "supported"
+    ],
+    "title": "TVStorage"
+   },
+   "TVTrial": {
+    "properties": {
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "failure": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Failure"
+     },
+     "rows": {
+      "type": "integer",
+      "title": "Rows",
+      "default": 0
+     },
+     "taken": {
+      "type": "integer",
+      "title": "Taken",
+      "description": "rows this module's own reader accepts",
+      "default": 0
+     },
+     "fields": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Fields",
+      "description": "field path:type, with (n/total) when partial"
+     },
+     "forms": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Forms",
+      "description": "shapes of start/uri and few-valued fields"
+     }
+    },
+    "type": "object",
+    "required": [
+     "label"
+    ],
+    "title": "TVTrial",
+    "description": "One read tried with the registration, described by kinds and counts alone:\nno programme or station title, no uri value, no time value. Safe to paste."
    },
    "TitleDetail": {
     "properties": {
