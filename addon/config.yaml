@@ -1,5 +1,5 @@
 name: "RecBridge (bdzbridge)"
-version: "0.4.0"
+version: "0.4.1"
 slug: "bdzbridge"
 description: "番組表・録画予約ブリッジ for Sony BDZ レコーダー (BDZ-EW510 検証済み)"
 url: "https://github.com/CheeseWaGyu/bdzbridge"
