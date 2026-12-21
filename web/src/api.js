@@ -40,7 +40,9 @@ export function api(path, opts = {}) {
 
 // The approval and TV-registration endpoints take no Bearer token: they answer only through
 // the Home Assistant Ingress session, so that holding a token is never enough to approve
-// one's own proposal or to pair a new client with the television.
+// one's own proposal or to pair a new client with the television. The KJ television's read
+// lists (GET /tv/reservations|recordings|storage) answer either way: with a token, or
+// through the Ingress session alone, so the tokenless Ingress screen can show them.
 export function ingressApi(path, opts = {}) {
   return request(path, opts, {})
 }
@@ -153,6 +155,134 @@ export function tvStatusText(s) {
   if (s.registered) return '登録済み'
   if (s.pending_pin) return 'PIN入力待ち（テレビの画面の数字を入力してください）'
   return '未登録'
+}
+
+// --- which machine a list belongs to ---------------------------------------
+// Two machines hold reservations and recordings: the BDZ recorder (EW510) and the KJ
+// television (49X8500C). Every list screen names its machine in the heading and offers
+// this switcher, so a row is never read as the other machine's.
+export const DEVICE_OPTIONS = [['bdz', 'BDZ'], ['kj', 'KJテレビ']]
+export const DEVICE_NAMES = { bdz: 'BDZ（EW510）', kj: 'KJテレビ（49X8500C）' }
+
+// The heading of a list screen: 「BDZ（EW510）の予約」「KJテレビ（49X8500C）の録画」.
+export function deviceHeading(device, kind) {
+  return `${DEVICE_NAMES[device] ?? device}の${kind === 'recordings' ? '録画' : '予約'}`
+}
+
+// Which machine a list screen opens on. Without a token (the Ingress screen) only the
+// KJ lists can be read, so it opens there whatever was saved; with a token the saved
+// choice stands, and the recorder is the default.
+export function defaultDevice(hasToken, saved) {
+  if (!hasToken) return 'kj'
+  return saved === 'kj' || saved === 'bdz' ? saved : 'bdz'
+}
+
+// How a KJ read list is fetched: with the token when one is held (it works from
+// anywhere), through the Ingress session alone when not. Never both: a presented
+// Authorization header is judged as a token even beside Ingress headers.
+export function tvReadVia(hasToken) {
+  return hasToken ? 'token' : 'ingress'
+}
+
+// The badge on a reservation Muse itself inserted, on either machine: the only kind
+// Muse may later propose changing or deleting.
+export const MUSE_CREATED_LABEL = 'Museが入れた予約'
+
+// An empty list, naming its machine so the reader knows which list is empty.
+export function emptyListText(device, kind) {
+  return `${deviceHeading(device, kind)}はありません`
+}
+
+// A failed list read, naming its machine and keeping the server's reason: an
+// unregistered or unreachable KJ television and a BDZ in standby read differently.
+export function deviceListErrorText(device, kind, e) {
+  return `${deviceHeading(device, kind)}一覧を取得できませんでした: ${apiDetailText(e)}`
+}
+
+// The KJ television spells a repeat as the recorder's codes do, except 番組名
+// (`title`, the recorder's S001); the shared enum names are accepted too, as a
+// proposal payload carries those. An unknown code is shown as the television sent it.
+const TV_REPEAT_LABEL = {
+  1: 'しない', none: 'しない', title: '番組名', d: '毎日', daily: '毎日',
+  w1: '毎週(月)', mon: '毎週(月)', w2: '毎週(火)', tue: '毎週(火)', w3: '毎週(水)', wed: '毎週(水)',
+  w4: '毎週(木)', thu: '毎週(木)', w5: '毎週(金)', fri: '毎週(金)', w6: '毎週(土)', sat: '毎週(土)',
+  w7: '毎週(日)', sun: '毎週(日)', w15: '月−金', 'mon-fri': '月−金', w16: '月−土', 'mon-sat': '月−土',
+}
+export function tvRepeatLabel(code) {
+  if (code == null || code === '') return ''
+  return TV_REPEAT_LABEL[code] ?? code
+}
+
+// A KJ quality as the recorder's screen names the same mode; unknown as sent.
+const TV_QUALITY_LABEL = {
+  DR: 'DR(高画質)', XR: 'XR', XSR: 'XSR', SR: 'SR(標準)', LSR: 'LSR', LR: 'LR', ER: 'ER',
+  EER: 'EER(長時間)', '3x': '3倍', AVC: 'AVC',
+}
+export function tvQualityLabel(quality) {
+  if (quality == null || quality === '') return ''
+  return TV_QUALITY_LABEL[quality] ?? quality
+}
+
+// Why a KJ reservation will not record as listed, or '' when nothing is in its way:
+// partly overlapped may still record, fully overlapped will not.
+export function tvOverlapLabel(status) {
+  if (status == null || status === '' || status === 'notOverlapped') return ''
+  if (status === 'partlyOverlapped') return '一部重複'
+  if (status === 'fullyOverlapped') return '重複（録画されません）'
+  return `重複状態: ${status}`
+}
+
+// A KJ reservation's recording state, or '' before it starts.
+export function tvRecordingStatusLabel(status) {
+  if (status == null || status === '' || status === 'notStarted') return ''
+  if (status === 'recording') return '録画中'
+  return status
+}
+
+const minutesOf = (sec) => (sec ? `${Math.round(sec / 60)}分` : '')
+
+// The facts line under a KJ reservation: channel, start〜end, repeat, quality, length.
+// A reminder to watch is named as one; it records nothing.
+export function tvReservationFacts(r) {
+  return [
+    r.type === 'reminder' ? '視聴予約' : '',
+    r.channel_name ?? '',
+    r.start && r.end ? fmtSpan(r.start, r.end) : '',
+    tvRepeatLabel(r.repeat_type),
+    tvQualityLabel(r.quality),
+    minutesOf(r.duration_sec),
+  ].filter(Boolean).join(' · ')
+}
+
+// The facts line under a KJ recording: channel, length, size when the television gave one.
+export function tvRecordingFacts(r) {
+  return [
+    r.channel_name ?? '',
+    minutesOf(r.duration_sec),
+    r.size_mb != null ? fmtMB(r.size_mb) : '',
+  ].filter(Boolean).join(' · ')
+}
+
+// KJ reservations soonest first, recordings newest first; neither mutates its input.
+export function sortTvReservations(list) {
+  return [...list].sort((a, b) => new Date(a.start) - new Date(b.start))
+}
+export function sortTvRecordings(list) {
+  return [...list].sort((a, b) => new Date(b.start) - new Date(a.start))
+}
+
+// The KJ recording disk's free space, or why there is no figure: a television that
+// answers neither getStorageList version (supported: false), or no disk mounted.
+export function tvStorageText(storage) {
+  if (!storage) return ''
+  if (!storage.supported) return 'KJテレビ（49X8500C）は録画用ディスクの空き容量を返しませんでした（このテレビでは取得できません）。'
+  if (!storage.mounted) return 'KJテレビ（49X8500C）に録画用USB HDDが接続されていません。'
+  const free = storage.free_bytes != null ? fmtBytes(storage.free_bytes)
+    : storage.free_mb != null ? fmtMB(storage.free_mb) : ''
+  const total = storage.total_bytes != null ? fmtBytes(storage.total_bytes)
+    : storage.total_mb != null ? fmtMB(storage.total_mb) : ''
+  if (!free) return 'KJテレビ（49X8500C）の録画用USB HDDの空き容量は分かりませんでした。'
+  return `KJテレビ（49X8500C）の録画用USB HDD: 残り ${free}${total ? ' / 全体 ' + total : ''}`
 }
 
 // What an error response says, for showing to the reader: a 409 from approving carries its

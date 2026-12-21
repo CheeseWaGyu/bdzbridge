@@ -235,6 +235,7 @@ class Harness:
         app = FastAPI()
         app.state.bridge = bridge
         app.include_router(make_router(self.service))
+        self.app = app
         self.client = TestClient(app, client=("172.30.32.1", 12345))
 
     def __enter__(self):
@@ -380,6 +381,66 @@ def test_read_roles_and_lists(harness):
     assert row["duration_sec"] == 3540 and row["size_mb"] == 624
     assert row["is_protected"] is True and row["is_already_played"] is False
     assert row["genre_code"] == 48 and row["summary"] == "あらすじ"
+
+
+def test_tv_reads_accept_ingress_session_and_refuse_spoofing(harness):
+    """The PWA's TV tab in HA sidebar (Ingress, tokenless) reads the same lists
+    a token does; nobody else does. A presented bearer is judged as a token
+    even beside Ingress headers, and forged Ingress headers from a source
+    outside the proxy allowlist grant nothing."""
+    harness.register()
+    reads = ("/api/v1/tv/reservations", "/api/v1/tv/recordings",
+             "/api/v1/tv/storage", "/api/v1/tv/capabilities", "/api/v1/tv/status")
+    for path in reads:
+        assert harness.client.get(path, headers=INGRESS).status_code == 200, path
+        assert harness.client.get(path).status_code in (401, 403), path
+        # half an Ingress session is none: path without a user, user without a path
+        assert harness.client.get(
+            path, headers={"X-Ingress-Path": "/api/hassio_ingress/test"}).status_code in (401, 403), path
+        assert harness.client.get(
+            path, headers={"X-Remote-User-Name": "owner"}).status_code in (401, 403), path
+        # an invalid bearer beside valid Ingress headers is still refused
+        assert harness.client.get(
+            path, headers={**INGRESS, "Authorization": "Bearer nope"}).status_code in (401, 403), path
+    # the read token still reads every list; the proposal token reads the lists
+    # but not the capability report, Ingress headers beside it notwithstanding
+    for path in reads[:3]:
+        assert harness.client.get(path, headers=READ).status_code == 200, path
+        assert harness.client.get(path, headers=PROP).status_code == 200, path
+    assert harness.client.get("/api/v1/tv/capabilities",
+                              headers={**INGRESS, **PROP}).status_code == 403
+    assert harness.client.get("/api/v1/tv/capabilities",
+                              headers={**INGRESS, **READ}).status_code == 200
+    # forged Ingress headers from a non-allowlisted source IP grant nothing
+    with TestClient(harness.app, client=("192.168.1.99", 12345)) as direct:
+        for path in reads:
+            assert direct.get(path, headers=INGRESS).status_code in (401, 403), path
+        # ...while a real read token from that same source still reads
+        assert direct.get("/api/v1/tv/reservations", headers=READ).status_code == 200
+    # writes stay closed to the read token: registration is Ingress-only (403),
+    # and no list write endpoint exists at all (405)
+    r = harness.client.post("/api/v1/tv/register/start", headers=READ,
+                            json={"host": HOST, "accept_plaintext_http_risk": True, "csrf_token": "x"})
+    assert r.status_code == 403
+    assert harness.client.post("/api/v1/tv/reservations", headers=READ, json={}).status_code == 405
+    assert harness.client.post("/api/v1/tv/recordings", headers=READ, json={}).status_code == 405
+
+    # the fields the TV tab renders, read the tokenless way
+    row = harness.client.get("/api/v1/tv/reservations", headers=INGRESS).json()["items"][0]
+    assert row["muse_created"] is False and row["repeat_type"] == "1"
+    assert row["quality"] == "DR" and row["overlap_status"] == "notOverlapped"
+    assert row["channel_name"] == SECRET_STATION
+    assert row["start"] == "2026-12-22T21:00:00+09:00"
+    assert row["end"] == "2026-12-22T22:00:00+09:00"
+    rec = harness.client.get("/api/v1/tv/recordings", headers=INGRESS).json()["items"][0]
+    assert rec["is_protected"] is True and rec["is_already_played"] is False
+    assert rec["size_mb"] == 624 and rec["duration_sec"] == 3540
+    assert rec["channel_name"] == SECRET_STATION
+    assert rec["start"] == "2026-12-20T21:00:00+09:00"
+    storage = harness.client.get("/api/v1/tv/storage", headers=INGRESS).json()
+    assert storage == {"supported": True, "mounted": True,
+                       "free_mb": 500_000, "total_mb": 2_000_000,
+                       "free_bytes": 500_000 * 1_048_576, "total_bytes": 2_000_000 * 1_048_576}
 
 
 def test_recordings_are_view_only(harness):

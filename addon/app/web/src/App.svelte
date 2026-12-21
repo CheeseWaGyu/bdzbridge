@@ -12,13 +12,15 @@
   import Settings from './lib/Settings.svelte'
   import ProgramSheet from './lib/ProgramSheet.svelte'
 
-  let phase = $state('boot') // boot | token | recorder | ready | ingress (approval/TV tabs only, no token)
+  let phase = $state('boot') // boot | token | recorder | ready | ingress (KJ lists, approval and TV tabs, no token)
   let bootError = $state('')
 
   async function boot() {
     bootError = ''
     if (!getToken()) {
       // Through HA Ingress the approval and TV tabs work without a token: the HA session is the credential.
+      // The 予約/録画 tabs join them showing the KJ television's lists, which the Ingress
+      // session may also read; their BDZ side says a token is needed instead of fetching.
       try { await ingressApi('/proposals/approval-session'); app.tab = 'approvals'; phase = 'ingress' }
       catch { phase = 'token' }
       return
@@ -47,7 +49,7 @@
     settings: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--tabbar)"/><circle cx="15" cy="12" r="2" fill="var(--tabbar)"/><circle cx="8" cy="17" r="2" fill="var(--tabbar)"/>',
   }
   const tabs = [['guide', '番組表'], ['search', '検索'], ['reservations', '予約'], ['titles', '録画'], ['approvals', '承認'], ['tv', 'テレビ'], ['settings', '設定']]
-  const ingressTabs = [['approvals', '承認'], ['tv', 'テレビ']]
+  const ingressTabs = [['reservations', '予約'], ['titles', '録画'], ['approvals', '承認'], ['tv', 'テレビ']]
 </script>
 
 {#snippet tabbar(list)}
@@ -64,7 +66,12 @@
 {#if phase === 'boot'}
   <main><p class="empty"><span class="spinner"></span>接続中…</p></main>
 {:else if phase === 'ingress'}
-  <main>{#if app.tab === 'tv'}<TvRegister />{:else}<Approvals />{/if}</main>
+  <main>
+    {#if app.tab === 'reservations'}<Reservations tokenless />
+    {:else if app.tab === 'titles'}<Titles tokenless />
+    {:else if app.tab === 'tv'}<TvRegister />
+    {:else}<Approvals />{/if}
+  </main>
   {@render tabbar(ingressTabs)}
 {:else if phase === 'token' || phase === 'recorder'}
   <Setup mode={phase} error={bootError} ondone={boot} />

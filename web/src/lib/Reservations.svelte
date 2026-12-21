@@ -1,7 +1,29 @@
 <script>
   import { loadPref, savePref } from '../prefs.js'
-  import { api, ApiError, conditionStillListed, CONDITION_NOT_LISTED, diskChoices, diskLabel, fmtDateTime, offersGuide, repeatOptions, whyNotChanging } from '../api.js'
+  import { api, ApiError, conditionStillListed, CONDITION_NOT_LISTED, defaultDevice, deviceHeading, deviceListErrorText, diskChoices, diskLabel, emptyListText, fmtDate, fmtDateTime, fmtTime, getToken, ingressApi, MUSE_CREATED_LABEL, offersGuide, repeatOptions, sortTvReservations, tvOverlapLabel, tvReadVia, tvRecordingStatusLabel, tvReservationFacts, whyNotChanging } from '../api.js'
   import { actOnReservation, app, loadReservations, toast } from '../store.svelte.js'
+  import DeviceSwitch from './DeviceSwitch.svelte'
+  // tokenless: the Ingress screen, where only the KJ list can be read (the BDZ list
+  // needs the token); the switcher still shows BDZ, with the reason in its place.
+  let { tokenless = false } = $props()
+  let device = $state(defaultDevice(!tokenless, loadPref('resDevice', null)))
+  function setDevice(d) {
+    device = d
+    if (!tokenless) savePref('resDevice', d)
+    if (d === 'kj' && kjList === null && !kjBusy) loadKj()
+  }
+  // the KJ television's reservations, view-only here: changes go through proposals
+  let kjList = $state(null)
+  let kjBusy = $state(false)
+  let kjError = $state('')
+  async function loadKj() {
+    kjBusy = true; kjError = ''
+    try {
+      const read = tvReadVia(!!getToken()) === 'token' ? api : ingressApi
+      kjList = sortTvReservations((await read('/tv/reservations')).items ?? [])
+    } catch (e) { kjError = deviceListErrorText('kj', 'reservations', e) } finally { kjBusy = false }
+  }
+  if (device === 'kj') loadKj()
   let confirmTarget = $state(null)
   let busy = $state(false)
   let error = $state('')
@@ -12,7 +34,7 @@
   async function loadAuto() {
     try { [rules, autoLog] = await Promise.all([api('/rules'), api('/rules/log', { query: { limit: 10 } })]) } catch { /* older server */ }
   }
-  $effect(() => { loadAuto() })
+  $effect(() => { if (!tokenless) loadAuto() })
   async function toggleRule(r) { await api(`/rules/${r.id}`, { method: 'PATCH', body: { enabled: !r.enabled } }); await loadAuto() }
   async function moveRule(r, to) { await api(`/rules/${r.id}`, { method: 'PATCH', body: { destination: to } }); await loadAuto() }
   async function deleteRule(r) { await api(`/rules/${r.id}`, { method: 'DELETE' }); await loadAuto(); toast('自動予約を削除しました') }
@@ -116,7 +138,32 @@
   }
 </script>
 
-<div class="row" style="justify-content: space-between"><h1>予約 <span class="muted">{app.reservations.length} 件</span></h1><button class="chip" onclick={refresh}>{busy ? '…' : '更新'}</button></div>
+<div class="row" style="justify-content: space-between"><h1>{deviceHeading(device, 'reservations')} {#if device === 'kj'}{#if kjList}<span class="muted">{kjList.length} 件</span>{/if}{:else if !tokenless}<span class="muted">{app.reservations.length} 件</span>{/if}</h1>{#if !(tokenless && device === 'bdz')}<button class="chip" onclick={() => (device === 'kj' ? loadKj() : refresh())}>{busy || kjBusy ? '…' : '更新'}</button>{/if}</div>
+<DeviceSwitch {device} onchange={setDevice} />
+{#if device === 'kj'}
+  {#if kjError}<div class="card"><p class="error">{kjError}</p><button class="btn ghost" onclick={loadKj}>もう一度試す</button></div>
+  {:else if kjList === null}<div class="list"><p class="empty"><span class="spinner"></span>KJテレビ（49X8500C）の予約を読み込んでいます</p></div>
+  {:else}
+    {#if kjList.length === 0}<div class="list"><p class="empty">{emptyListText('kj', 'reservations')}</p></div>{/if}
+    <div class="list">
+      {#each kjList as r (r.id)}
+        <div class="item">
+          <span class="time">{fmtDate(r.start)}<br /><span class="muted">{fmtTime(r.start)}</span></span>
+          <span>
+            {#if tvRecordingStatusLabel(r.recording_status)}<span class="mark">{tvRecordingStatusLabel(r.recording_status)}</span>{/if}{#if tvOverlapLabel(r.overlap_status)}<span class="mark" style="background:#ff9500">{tvOverlapLabel(r.overlap_status)}</span>{/if}{#if r.muse_created}<span class="mark now">{MUSE_CREATED_LABEL}</span>{/if}<span class="title">{r.title || '(タイトルなし)'}</span>
+            <div class="sub">{tvReservationFacts(r)}</div>
+          </span>
+        </div>
+      {/each}
+    </div>
+    <p class="muted">KJテレビ（49X8500C）の予約はここでは見るだけです。変更・削除は承認タブの提案から行います。</p>
+  {/if}
+{:else if tokenless}
+  <div class="card">
+    <p>BDZ（EW510）の予約一覧にはトークンが必要です。</p>
+    <p class="muted">この画面はHome AssistantのIngress経由で開かれているため、トークンなしで見られるのはKJテレビ（49X8500C）の予約だけです。BDZの予約は、トークンで開いた画面で見られます。</p>
+  </div>
+{:else}
 <div class="card">
   <button class="row" style="width:100%; justify-content: space-between" onclick={() => (autoOpen = !autoOpen)}>
     <span class="title">自動予約 <span class="muted">{rules.length} 件のキーワード</span></span><span class="muted">{autoOpen ? '閉じる' : '開く'}</span>
@@ -165,7 +212,7 @@
   {/if}
 </div>
 <div class="seg">{#each SORTS as [id, label]}<button class:on={sort === id} onclick={() => (sort = id)}>{label}</button>{/each}</div>
-{#if app.reservations.length === 0}<div class="list"><p class="empty">予約はありません</p></div>{/if}
+{#if app.reservations.length === 0}<div class="list"><p class="empty">{emptyListText('bdz', 'reservations')}</p></div>{/if}
 {#each groups as g (g.key)}
   {#if g.label}<div class="group-head">{g.label} <span class="muted">{g.items.length} 件</span></div>{/if}
   <div class="list">
@@ -173,19 +220,20 @@
       <button class="item" onclick={() => (confirmTarget = r)}>
         <span class="time">{fmtDateTime(r.start).replace(' ', '\n')}</span>
         <span>
-          {#if r.recording}<span class="mark">録画中</span>{/if}{#if r.conflict}<span class="mark" style="background:#ff9500">重複</span>{/if}<span class="title">{r.title}</span>
+          {#if r.recording}<span class="mark">録画中</span>{/if}{#if r.conflict}<span class="mark" style="background:#ff9500">重複</span>{/if}{#if r.muse_created}<span class="mark now">{MUSE_CREATED_LABEL}</span>{/if}<span class="title">{r.title}</span>
           <div class="sub">{r.service_name ?? r.broadcasting}{r.genres[0] ? ' · ' + r.genres[0].label : ''} · {r.repeat_label} · {r.quality_label}{r.destination === 'USBHDD' ? ' · ' + diskLabel('USBHDD', app.status) : ''} · {Math.round(r.duration_sec / 60)}分{r.tracks_program ? ' · 番組追従' : ' · 時刻指定'}</div>
         </span>
       </button>
     {/each}
   </div>
 {/each}
+{/if}
 
 {#if confirmTarget}
   <div class="sheet-bg" onclick={() => { confirmTarget = null; editing = false }} role="presentation"></div>
   <div class="sheet">
-    <h2>{confirmTarget.title}</h2>
-    <p class="muted">{fmtDateTime(confirmTarget.start)} · {confirmTarget.service_name ?? ''} · {confirmTarget.repeat_label} · {confirmTarget.quality_label}</p>
+    <h2>{#if confirmTarget.muse_created}<span class="mark now">{MUSE_CREATED_LABEL}</span>{/if}{confirmTarget.title}</h2>
+    <p class="muted">BDZ（EW510）の予約 · {fmtDateTime(confirmTarget.start)} · {confirmTarget.service_name ?? ''} · {confirmTarget.repeat_label} · {confirmTarget.quality_label}</p>
     {#if editing}
       <label class="field"><span>録画モード</span>
         <select bind:value={quality}>{#each Object.entries(app.defaults?.qualities ?? {}) as [k, v]}<option value={k}>{v}</option>{/each}</select></label>
