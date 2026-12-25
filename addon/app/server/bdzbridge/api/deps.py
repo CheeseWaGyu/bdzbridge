@@ -45,7 +45,7 @@ def token_role(request: Request, creds: HTTPAuthorizationCredentials | None) -> 
 _PLAYBACK_POST = re.compile(r"^/api/v1/(?:titles/[^/]+/play|recorder/playback)$")
 
 
-async def auth(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
+async def auth(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
     """Four token roles: api_token (full), read_token (GET/HEAD only), proposal_token (GET/HEAD plus
     creating reservation proposals — never executing them; approval is Ingress-session only),
     playback_token (GET/HEAD plus starting/pausing/stopping playback of a recorded title).
@@ -55,22 +55,22 @@ async def auth(request: Request, creds: HTTPAuthorizationCredentials | None = De
     """
     role = token_role(request, creds)
     if role == "api":
-        return
+        return role
     if role == "read":
         if request.method in ("GET", "HEAD"):
-            return
+            return role
         raise HTTPException(403, "read-only token")
     if role == "proposal":
         if request.method in ("GET", "HEAD"):
-            return
+            return role
         if request.method == "POST" and request.url.path.rstrip("/").endswith("/api/v1/proposals"):
-            return
+            return role
         raise HTTPException(403, "proposal token may only create proposals")
     if role == "playback":
         if request.method in ("GET", "HEAD"):
-            return
+            return role
         if request.method == "POST" and _PLAYBACK_POST.match(request.url.path.rstrip("/")):
-            return
+            return role
         raise HTTPException(403, "playback token may only start, pause and stop playback")
     raise HTTPException(401, "invalid token")
 
