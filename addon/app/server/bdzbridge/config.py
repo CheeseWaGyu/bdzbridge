@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     proposal_token: str = ""            # proposal-only role: may create reservation proposals and read their
                                         # status, never execute them (approval is Ingress-session only).
                                         # Empty = no proposal access. Must differ from api_token and read_token.
+    playback_token: str = ""            # playback-only role: GET/HEAD plus starting/pausing/stopping playback
+                                        # of a recorded title, nothing else. Empty = no playback access.
+                                        # Must differ from api_token, read_token and proposal_token.
     db_path: str = "data/bdzbridge.sqlite3"
     epg_refresh_hours: float = 3.0
     epg_refresh_on_start: bool = True
@@ -64,15 +67,25 @@ class Settings(BaseSettings):
             self.read_token = ""        # the example's placeholder is not a credential, read-only or otherwise
         if self.proposal_token == PLACEHOLDER_TOKEN:
             self.proposal_token = ""
+        if self.playback_token == PLACEHOLDER_TOKEN:
+            self.playback_token = ""
         if self.read_token and secrets.compare_digest(self.read_token.encode(), self.api_token.encode()):
             # Fail closed: a "read-only" token equal to the full token would silently be full power for
             # whoever it was handed to. Refusing to start forces the operator to pick a distinct value.
             raise ValueError("BDZBRIDGE_READ_TOKEN must differ from BDZBRIDGE_API_TOKEN")
         if self.proposal_token and (
                 secrets.compare_digest(self.proposal_token.encode(), self.api_token.encode())
-                or (self.read_token and secrets.compare_digest(self.proposal_token.encode(), self.read_token.encode()))):
+                or (self.read_token and secrets.compare_digest(self.proposal_token.encode(), self.read_token.encode()))
+                or (self.playback_token and secrets.compare_digest(self.proposal_token.encode(), self.playback_token.encode()))):
             # Same fail-closed rule: the proposal role must never silently be a stronger one.
-            raise ValueError("BDZBRIDGE_PROPOSAL_TOKEN must differ from BDZBRIDGE_API_TOKEN and BDZBRIDGE_READ_TOKEN")
+            raise ValueError("BDZBRIDGE_PROPOSAL_TOKEN must differ from BDZBRIDGE_API_TOKEN, "
+                             "BDZBRIDGE_READ_TOKEN and BDZBRIDGE_PLAYBACK_TOKEN")
+        if self.playback_token and (
+                secrets.compare_digest(self.playback_token.encode(), self.api_token.encode())
+                or (self.read_token and secrets.compare_digest(self.playback_token.encode(), self.read_token.encode()))
+                or (self.proposal_token and secrets.compare_digest(self.playback_token.encode(), self.proposal_token.encode()))):
+            raise ValueError("BDZBRIDGE_PLAYBACK_TOKEN must differ from BDZBRIDGE_API_TOKEN, "
+                             "BDZBRIDGE_READ_TOKEN and BDZBRIDGE_PROPOSAL_TOKEN")
         return self.api_token
 
     def ensure_db_dir(self) -> None:

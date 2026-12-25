@@ -44,6 +44,11 @@ Home Assistant 上で動かすアドオンです。サーバー本体は `server
   （トークンでは承認できません）。空にすると生成して `/data/proposal_token`（0600）に
   保存します。**`api_token` / `read_token` と同じ値を設定するとサーバーは起動を
   拒否します**。提案は24時間で期限切れになります。
+- `playback_token` は再生専用トークンです。GET/HEAD に加え、録画の再生開始
+  （`POST /api/v1/titles/{id}/play`）と一時停止・再開・停止
+  （`POST /api/v1/recorder/playback`）だけができ、予約・削除・電源などの書き込みは
+  サーバー側で 403 になります。空にすると生成して `/data/playback_token`（0600）に
+  保存します。**他のトークンと同じ値を設定するとサーバーは起動を拒否します**。
 - テレビ（Sony BRAVIA、USB HDD録画対応機）: PWAの設定画面からテレビを登録できます
   （テレビのIPを入力→テレビ画面に出る4桁の番号を入力。Ingress経由でのみ可能）。
   登録情報（Cookie）は `/data/tv_credentials.json`（0600）に保存され、API応答や
@@ -60,6 +65,7 @@ Home Assistant 上で動かすアドオンです。サーバー本体は `server
 - `api_token`: APIトークン（上記参照）。
 - `read_token`: 読み取り専用トークン（上記参照）。
 - `proposal_token`: 提案専用トークン（上記参照）。
+- `playback_token`: 再生専用トークン（上記参照）。
 - `recorder_host`: レコーダーのIP（既定 192.168.0.11）。空にすると探索で探します。
 - `recorder_mac`: WoL用MAC。通常はレコーダーから自動学習するので空で構いません。
 - `bind_host`: 待ち受けアドレス（既定 `0.0.0.0`。`127.0.0.1` はホスト内API専用でIngress不可）。
