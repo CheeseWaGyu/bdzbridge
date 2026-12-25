@@ -74,11 +74,13 @@ def _playback(st: dict) -> S.PlaybackStatus:
                             position_sec=int(st["position"]) if st.get("position", "").isdigit() else None,
                             chapter=int(st["chapterNumber"]) if st.get("chapterNumber", "").isdigit() else None)
 
-async def _ensure_on(rec: RecorderClient) -> dict:
+async def _ensure_on(rec: RecorderClient, *, allow_power_on: bool = True) -> dict:
     """Playback needs the recorder fully on; wake it and wait up to ~15 s."""
     st = await rec.xsrs.play_status()
     if st.get("powerstatus") == "PowerOn":
         return st
+    if not allow_power_on:
+        raise HTTPException(409, "recorder must be on to start playback")
     await rec.xsrs.power_on()
     for _ in range(15):
         await asyncio.sleep(1)
@@ -115,16 +117,20 @@ async def playback_control(request: Request, req: S.PlaybackControl):
         raise HTTPException(502, e.explanation)
 
 @router.post("/titles/{title_id}/play", response_model=S.PlaybackStatus)
-async def title_play(request: Request, title_id: str, position_sec: int = Query(0, ge=0)):
+async def title_play(request: Request, title_id: str, position_sec: int = Query(0, ge=0),
+                     role: str = Depends(auth)):
     """Start playing a recorded title on the TV connected to the recorder."""
     b = bridge_of(request)
     rec = b.require_recorder()
-    if session.mac(b) and not await session.reachable(b) and not await session.wake(b):
+    if role == "playback":
+        if not await session.reachable(b):
+            raise HTTPException(503, "the recorder is not reachable")
+    elif session.mac(b) and not await session.reachable(b) and not await session.wake(b):
         raise HTTPException(503, "the recorder does not answer, even after Wake-on-LAN")
     await svc.row_or_refuse(b, title_id, playing=True)
     try:
         async with rec.lock:
-            await _ensure_on(rec)
+            await _ensure_on(rec, allow_power_on=role != "playback")
             await rec.xsrs.play_control(title_id, "play", position_sec)
             await asyncio.sleep(2)
             return _playback(await rec.xsrs.play_status())

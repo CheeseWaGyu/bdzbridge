@@ -10,6 +10,7 @@ from bdzbridge.api.app import create_app
 from bdzbridge.config import Settings
 from bdzbridge.recorder import wol
 from bdzbridge.recorder.epg import JST
+from bdzbridge.services import session
 from bdzbridge.state import Bridge
 from bdzbridge.store import Store
 from tests.conftest import FakeRecorder, make_services, usb_disk
@@ -48,10 +49,38 @@ def test_playback_token_plays_pauses_and_stops(play_client):
                             json={"operation": "resume"}).json()["play"] == "Playing"
     r = play_client.post("/api/v1/recorder/playback", headers=PLAY, json={"operation": "stop"})
     assert r.status_code == 200 and r.json()["play"] == "Stopped"
-    # a trailing slash passes auth (stripped before matching) but no route answers it,
-    # exactly as for the full token: 405, never a play
-    assert play_client.post(f"/api/v1/titles/{TITLE}/play/", headers=PLAY).status_code == 405
-    assert play_client.post(f"/api/v1/titles/{TITLE}/play/", headers=FULL).status_code == 405
+    # FastAPI redirects a trailing slash for either role; this request itself does not play.
+    assert play_client.post(f"/api/v1/titles/{TITLE}/play/", headers=PLAY,
+                            follow_redirects=False).status_code == 307
+    assert play_client.post(f"/api/v1/titles/{TITLE}/play/", headers=FULL,
+                            follow_redirects=False).status_code == 307
+
+
+def test_playback_token_does_not_power_on_recorder(play_client):
+    xsrs = play_client.bridge.recorder.xsrs
+    xsrs._play = {"powerstatus": "PowerStandby", "playstatus": "Stopped"}
+
+    r = play_client.post(f"/api/v1/titles/{TITLE}/play", headers=PLAY)
+
+    assert r.status_code == 409
+    assert getattr(xsrs, "powered", 0) == 0
+    assert getattr(xsrs, "plays", []) == []
+
+
+def test_playback_token_does_not_wake_unreachable_recorder(play_client, monkeypatch):
+    async def _unreachable(host, port, timeout=2.0):
+        return False
+
+    async def _wake(bridge):
+        pytest.fail("playback token must not send Wake-on-LAN")
+
+    monkeypatch.setattr(wol, "port_open", _unreachable)
+    monkeypatch.setattr(session, "wake", _wake)
+
+    r = play_client.post(f"/api/v1/titles/{TITLE}/play", headers=PLAY)
+
+    assert r.status_code == 503
+    assert getattr(play_client.bridge.recorder.xsrs, "plays", []) == []
 
 
 def test_playback_token_reads(play_client):
